@@ -97,6 +97,15 @@ http.createServer((req, res) => {
     res.end(JSON.stringify(sim.mails, null, 2));
     return;
   }
+  // 統一入口（隔壁的 cgu-coic-portal）也放在 /portal/，接同一個模擬後端
+  if (url.indexOf('/portal/') === 0) {
+    if (url === '/portal/config.json') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ apiUrl: '/api' })); return; }
+    const pf = path.join(ROOT, '..', 'cgu-coic-portal', url.slice('/portal/'.length) || 'index.html');
+    if (!fs.existsSync(pf)) { res.writeHead(404); res.end('not found'); return; }
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(pf)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    fs.createReadStream(pf).pipe(res);
+    return;
+  }
   let file = url.indexOf('/shared/') === 0 ? path.join(ROOT, url) : path.join(ROOT, 'web', url === '/' ? 'index.html' : url);
   // 資料夾網址（例 /guide/）給裡面的 index.html，同 GitHub Pages
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');

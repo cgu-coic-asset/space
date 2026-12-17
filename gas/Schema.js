@@ -46,6 +46,8 @@ const SCHEMA = {
       '物品類別': ['代碼', '名稱', '狀態', '排序'],
       // 身分 → 候補順位（1：在學研究生；2：交換生及其他）。規則見 shared/reg.js
       '身分順位': ['身分', '順位'],
+      // 統一入口的入口清單（https://cgu-coic-asset.github.io/portal/）。規則見 shared/portal.js
+      '入口': PORTAL_FIELDS.concat(EDIT_COLUMNS),
     },
   },
 };
@@ -66,4 +68,5 @@ function adminSheet_() { return schemaSheet_('SYSTEM', '管理者'); }
 function settingSheet_() { return schemaSheet_('SYSTEM', '設定'); }
 function advisorSheet_() { return schemaSheet_('SYSTEM', '指導教授'); }
 function categorySheet_() { return schemaSheet_('SYSTEM', '物品類別'); }
+function portalSheet_() { return schemaSheet_('SYSTEM', '入口'); }
 function tierSheet_() { return schemaSheet_('SYSTEM', '身分順位'); }

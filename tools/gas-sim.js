@@ -10,7 +10,7 @@ const crypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..');
 // shared 檔案載入順序：被依賴的先載
-const SHARED = ['errors', 'dates', 'space', 'auth', 'reg', 'task', 'change', 'items', 'mail', 'migrate', 'record'];
+const SHARED = ['errors', 'dates', 'space', 'auth', 'reg', 'task', 'change', 'items', 'mail', 'migrate', 'record', 'portal'];
 const GAS_FIRST = ['Schema', 'Config'];
 
 function createSim(opts) {

@@ -14,6 +14,8 @@ function actions_() {
     },
     // 申請人（免登入）
     'public.init': { perm: 'public', handler: publicInit_ },
+    'portal.list': { perm: 'public', handler: portalList_ },
+    'portal.save': { perm: 'settings.edit', write: true, handler: portalSave_ },
     'reg.apply': { perm: 'public', write: true, handler: regApply_ },
     'lookup': { perm: 'public', handler: lookup_ },
     'lookup.resend': { perm: 'public', write: true, handler: lookupResend_ },

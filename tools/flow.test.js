@@ -762,3 +762,21 @@ test('管理者說明只給登入的管理者', () => {
   if (has) assert.ok(r.ok && r.data.html.includes('管理者使用說明'));
   else assert.match(r.error.message, /還沒放上來/);
 });
+
+test('統一入口：訪客看到開放與暫停的入口（不含隱藏）；Admin、Super 可以整份編輯', () => {
+  const sim = ready();
+  let list = ok(sim.call('portal.list', {}));
+  assert.deepStrictEqual(list.entries.map((e) => e['代碼']), ['asset', 'space']);
+  assert.strictEqual(list.canEdit, false);
+  const gb10 = { '名稱': 'GB10 運算主機', '英文名稱': 'GB10 server', '網址': 'https://gb10.example.edu/', '圖示': '🖥️', '狀態': '開放', '標籤': '校內網路' };
+  err(sim.call('portal.save', { entries: [gb10] }, GATE), /權限/);
+  err(sim.call('portal.save', { entries: [Object.assign({}, gb10, { '網址': 'ftp://x' })] }, SEC), /網址/);
+  const entries = ok(sim.call('portal.list', { all: true }, SEC)).entries;
+  entries[0]['狀態'] = '暫停'; entries[0]['暫停說明'] = '維護中';
+  entries[1]['狀態'] = '隱藏';
+  ok(sim.call('portal.save', { entries: [gb10].concat(entries) }, SEC));
+  list = ok(sim.call('portal.list', {}));
+  assert.deepStrictEqual(list.entries.map((e) => e['名稱'] + ' ' + e['狀態']), ['GB10 運算主機 開放', '資產管理 暫停']);
+  assert.strictEqual(ok(sim.call('portal.list', { all: true }, SUPER)).entries.length, 3, '編輯時看得到隱藏的');
+  assert.ok(ok(sim.call('log.list', { q: '入口' }, SUPER)).rows.some((r) => r['動作'] === '修改入口'));
+});

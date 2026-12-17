@@ -23,6 +23,7 @@
     "gas/shared_mail.js",
     "gas/shared_migrate.js",
     "gas/shared_record.js",
+    "gas/shared_portal.js",
     "gas/Schema.js",
     "gas/Config.js"
   ],

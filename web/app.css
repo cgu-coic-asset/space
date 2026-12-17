@@ -49,9 +49,11 @@ h3 { font-size: 1rem; margin: 1em 0 .4em; }
 .brand img { width: 32px; height: 32px; border-radius: 8px; background: #fff; padding: 2px; flex: none; }
 .brand-text { font-weight: 700; line-height: 1.15; }
 .brand-text small { display: block; font-weight: 400; font-size: .72rem; opacity: .85; }
-.topbar .lang { margin-left: auto; min-height: 34px; padding: 4px 12px; background: transparent; color: inherit; border-color: rgba(255, 255, 255, .4); }
+.topbar .portal-link { margin-left: auto; color: inherit; font-size: .85rem; text-decoration: none; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .4); white-space: nowrap; }
+.topbar .portal-link:hover { background: rgba(255, 255, 255, .12); }
+.topbar .lang { min-height: 34px; padding: 4px 12px; background: transparent; color: inherit; border-color: rgba(255, 255, 255, .4); }
 .topbar .lang[hidden] { display: none; }
-.topbar .lang[hidden] + .who { margin-left: auto; }
+.topbar .lang[hidden] + .who { margin-left: 0; }
 .who { display: flex; align-items: center; gap: 8px; font-size: .85rem; }
 .queue li { margin-bottom: 4px; }
 .queue .why { color: var(--warn); font-size: .85rem; }

@@ -39,6 +39,7 @@ function setup() {
     seedList_(sys.getSheetByName('物品類別'), '代碼', DEFAULT_CATEGORIES.map(function (c, i) {
       return { '代碼': c.code, '名稱': c.name, '狀態': '啟用', '排序': String(i + 1) };
     }), report);
+    seedList_(sys.getSheetByName('入口'), '代碼', DEFAULT_PORTAL.map(function (e, i) { return Object.assign({ '排序': String(i + 1) }, e); }), report);
     seedList_(sys.getSheetByName('身分順位'), '身分', IDENTITIES.map(function (x) { return { '身分': x, '順位': tierOf(x) }; }), report);
 
     appendRow_(logBook.getSheetByName('LOG'), {
