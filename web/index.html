@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#14507a" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#13324a" media="(prefers-color-scheme: dark)">
+<title>空間門禁申請系統 Space Access</title>
+<link rel="icon" href="cgu-logo.png">
+<link rel="stylesheet" href="app.css?v=dev">
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script src="shared/errors.js?v=dev"></script>
+<script src="shared/dates.js?v=dev"></script>
+<script src="shared/space.js?v=dev"></script>
+<script src="shared/auth.js?v=dev"></script>
+<script src="shared/reg.js?v=dev"></script>
+<script src="shared/task.js?v=dev"></script>
+<script src="shared/change.js?v=dev"></script>
+<script src="shared/items.js?v=dev"></script>
+<script src="app.js?v=dev" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#/"><img src="cgu-logo.png" alt=""><span class="brand-text">空間門禁申請系統 <span lang="en">Space Access</span><small>長庚大學智慧運算學院 College of Intelligent Computing</small></span></a>
+  <div class="who" id="who"></div>
+</header>
+<nav class="nav" id="nav" aria-label="管理功能" hidden></nav>
+<main id="view" class="view"><p class="muted">載入中… Loading…</p></main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="visually-hidden" id="announcer" aria-live="polite"></div>
+<dialog id="dialog" aria-labelledby="dialogTitle"><form method="dialog" id="dialogForm"></form></dialog>
+<section class="print-sheet" id="printSheet" aria-hidden="true"></section>
+</body>
+</html>

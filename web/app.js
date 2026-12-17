@@ -1,0 +1,920 @@
+/**
+ * 空間門禁申請系統前端（單頁、hash 路由）。
+ * 申請人頁面（申請、查詢、換卡、簽名表）中英並呈、免登入；管理頁中文、Google 登入。
+ * 後端：Apps Script（web/config.json 的 apiUrl）；本機開發用 tools/dev-server.js（config 的 dev: true 改用 Email 登入）。
+ */
+
+const TOKEN_KEY = 'space.idToken';
+const QRCODE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+
+const state = { config: {}, token: '', me: { loggedIn: false, role: 'Guest' }, init: null, last: {} };
+
+// ---------- 小工具 ----------
+
+const $ = (sel, root) => (root || document).querySelector(sel);
+const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+function esc(v) {
+  return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+/** 中英並呈：中文 English（英文淡一點、標 lang）。 */
+function bi(zh, en) { return esc(zh) + (en ? ' <span class="en" lang="en">' + esc(en) + '</span>' : ''); }
+function store(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* 私密模式 */ } }
+function load(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+function isManager() { return ['Staff', 'Admin', 'Super'].indexOf(state.me.role) !== -1; }
+function isAdmin() { return state.me.role === 'Admin' || state.me.role === 'Super'; }
+
+let toastTimer;
+function toast(msg, bad) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (bad ? ' bad' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = 'toast'; }, bad ? 6000 : 3000);
+}
+
+const STATE_CHIP = {
+  '待交簽名表': 'warn', '待核可': 'warn', '待讀卡': 'accent', '待錄卡': 'accent', '使用中': 'ok', '待刪卡': 'bad',
+  '已結束': '', '已作廢': '', '未核可': '', '已完成': 'ok', '已取消': '', '待處理': 'warn', '借用中': 'accent', '已歸還': '',
+};
+function chip(text) { return '<span class="chip ' + (STATE_CHIP[text] || '') + '">' + esc(text) + '</span>'; }
+
+// ---------- API ----------
+
+async function api(action, payload) {
+  let res;
+  try {
+    const r = await fetch(state.config.apiUrl, {
+      method: 'POST',
+      // text/plain：避免跨網域預檢（Apps Script 不回應 OPTIONS）
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action, idToken: state.token || undefined, payload: payload || {} }),
+    });
+    res = await r.json();
+  } catch (e) {
+    throw new Error('連線失敗，請檢查網路後再試 / Connection failed, please try again.');
+  }
+  if (!res.ok) {
+    if (res.error.code === 'UNAUTHENTICATED' && state.token) { signedOut(); }
+    const err = new Error(res.error.message);
+    err.code = res.error.code;
+    throw err;
+  }
+  return res.data;
+}
+
+/** 按鈕送出時：停用按鈕、成功提示、失敗顯示錯誤。回傳結果（失敗回傳 null）。 */
+async function act(btn, action, payload, okMsg) {
+  if (btn) btn.disabled = true;
+  try {
+    const data = await api(action, payload);
+    if (okMsg) toast(okMsg);
+    return data;
+  } catch (e) {
+    toast(e.message, true);
+    return null;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+// ---------- 對話框 ----------
+
+/** 開對話框，fieldsHtml 為表單內容；回傳按下的值與表單資料（按取消或 Esc 回傳 null）。 */
+function openDialog(title, fieldsHtml, okText, danger) {
+  const dlg = $('#dialog');
+  const form = $('#dialogForm');
+  form.innerHTML = '<h1 id="dialogTitle">' + esc(title) + '</h1>' + (fieldsHtml || '') +
+    '<div class="row end" style="margin-top:16px"><button value="" formnovalidate autofocus>取消</button>' +
+    '<button value="ok" class="' + (danger ? 'danger' : 'primary') + '">' + esc(okText || '確定') + '</button></div>';
+  dlg.returnValue = '';
+  return new Promise((resolve) => {
+    dlg.addEventListener('close', () => {
+      const v = dlg.returnValue;
+      dlg.returnValue = '';
+      resolve(v === 'ok' ? Object.fromEntries(new FormData(form)) : null);
+    }, { once: true });
+    dlg.showModal();
+  });
+}
+const confirmDlg = (title, text, okText, danger) => openDialog(title, text ? '<p>' + esc(text) + '</p>' : '', okText, danger);
+const reasonDlg = (title, label, okText) => openDialog(title,
+  '<div class="field"><label for="dlgReason">' + esc(label) + '</label><textarea id="dlgReason" name="reason" required maxlength="300"></textarea></div>',
+  okText, true);
+
+// ---------- 表單錯誤的無障礙同步（:user-invalid 與 aria-invalid、aria-describedby） ----------
+
+function linkError(el, shown) {
+  const id = el.dataset.error;
+  if (!id) return;
+  const ids = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter((x) => x && x !== id);
+  if (shown) ids.push(id);
+  if (ids.length) el.setAttribute('aria-describedby', ids.join(' ')); else el.removeAttribute('aria-describedby');
+}
+function syncAria(el) {
+  if (!el.matches || !el.matches('input, select, textarea')) return;
+  let invalid;
+  try { invalid = el.matches(':user-invalid'); } catch (e) { invalid = el.classList.contains('user-invalid-fallback'); }
+  el.setAttribute('aria-invalid', invalid ? 'true' : 'false');
+  linkError(el, invalid);
+}
+document.addEventListener('blur', (e) => syncAria(e.target), true);
+document.addEventListener('input', (e) => { if (e.target.hasAttribute && e.target.hasAttribute('aria-invalid')) syncAria(e.target); });
+document.addEventListener('change', (e) => syncAria(e.target), true);
+document.addEventListener('invalid', (e) => { e.target.classList.add('user-invalid-fallback'); syncAria(e.target); }, true);
+document.addEventListener('input', (e) => { if (e.target.classList && e.target.validity && e.target.validity.valid) e.target.classList.remove('user-invalid-fallback'); });
+
+/** 一個欄位（中英標籤、提示、錯誤訊息）。attrs 直接放進 input。 */
+function field(id, zh, en, input, opts) {
+  const o = opts || {};
+  return '<div class="field' + (o.wide ? ' wide' : '') + '"><label for="' + id + '">' + bi(zh, en) + (o.required ? ' <span class="req" aria-hidden="true">*</span>' : '') + '</label>' +
+    (o.hint ? '<span class="hint" id="' + id + '-hint">' + o.hint + '</span>' : '') + input +
+    (o.error ? '<div class="error-msg" id="' + id + '-err">錯誤 Error：' + o.error + '</div>' : '') + '</div>';
+}
+function inputAttrs(id, name, o) {
+  return 'id="' + id + '" name="' + esc(name) + '"' + (o && o.hint ? ' aria-describedby="' + id + '-hint"' : '') +
+    (o && o.error ? ' data-error="' + id + '-err"' : '') + ' aria-invalid="false"';
+}
+
+// ---------- 登入 ----------
+
+function initGoogle() {
+  if (state.config.dev) return renderWho();
+  if (!window.google || !google.accounts) return setTimeout(initGoogle, 150);
+  google.accounts.id.initialize({ client_id: state.config.clientId, callback: onCredential, auto_select: true, cancel_on_tap_outside: true });
+  renderWho();
+}
+
+async function onCredential(resp) {
+  state.token = resp.credential;
+  store(TOKEN_KEY, state.token);
+  await refreshMe();
+  render();
+}
+
+async function refreshMe() {
+  if (!state.token) { state.me = { loggedIn: false, role: 'Guest' }; renderWho(); return; }
+  try {
+    state.me = await api('whoami');
+  } catch (e) {
+    state.me = { loggedIn: false, role: 'Guest' };
+  }
+  renderWho();
+}
+
+function signedOut() {
+  state.token = '';
+  store(TOKEN_KEY, '');
+  state.me = { loggedIn: false, role: 'Guest' };
+  renderWho();
+}
+
+function renderWho() {
+  const box = $('#who');
+  const me = state.me;
+  if (me.loggedIn) {
+    box.innerHTML = '<span>' + esc(me.name || me.email) + '</span>' + (me.role !== 'Guest' ? '<span class="chip">' + esc(me.role) + '</span>' : '') +
+      '<button type="button" id="signOut">登出</button>';
+    $('#signOut').onclick = () => {
+      if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
+      signedOut();
+      location.hash = '#/';
+      render();
+    };
+  } else if (state.config.dev) {
+    box.innerHTML = '<label class="visually-hidden" for="devEmail">開發登入 Email</label><input id="devEmail" type="email" placeholder="開發登入 Email" list="devEmails">' +
+      '<datalist id="devEmails"><option>ericckfeng@gmail.com</option><option>sec@cgu.edu.tw</option><option>gate@cgu.edu.tw</option><option>worker@gmail.com</option><option>office@cgu.edu.tw</option></datalist>' +
+      '<button type="button" id="devLogin">登入</button>';
+    $('#devLogin').onclick = () => onCredential({ credential: 'dev:' + $('#devEmail').value.trim() });
+  } else {
+    box.innerHTML = '<div id="gisButton"></div>';
+    if (window.google && google.accounts) google.accounts.id.renderButton($('#gisButton'), { theme: 'outline', size: 'medium', text: 'signin', shape: 'pill' });
+  }
+  renderNav();
+}
+
+// ---------- 路由 ----------
+
+const NAV = [
+  ['#/admin', '首頁'], ['#/tasks', '卡機工作'], ['#/search', '查詢'], ['#/regs', '登記單'], ['#/changes', '換卡單'],
+  ['#/spaces', '空間設定'], ['#/settings', '系統設定', 'admin'], ['#/admins', '帳號', 'admin'], ['#/migrate', '舊表複製', 'super'], ['#/log', 'LOG', 'super'],
+];
+
+function renderNav() {
+  const nav = $('#nav');
+  if (!isManager()) { nav.hidden = true; return; }
+  const hash = location.hash || '#/';
+  nav.hidden = false;
+  nav.innerHTML = NAV.filter((n) => !n[2] || (n[2] === 'admin' ? isAdmin() : state.me.role === 'Super')).map((n) => {
+    const cur = hash === n[0] || hash.indexOf(n[0] + '/') === 0;
+    return '<a href="' + n[0] + '"' + (cur ? ' aria-current="page"' : '') + '>' + esc(n[1]) + '</a>';
+  }).join('') + '<a href="#/">申請人頁面</a>';
+}
+
+const ROUTES = [
+  [/^#?\/?$/, viewHome],
+  [/^#\/apply\/([\w-]+)$/, viewApply],
+  [/^#\/lookup$/, viewLookup],
+  [/^#\/change$/, viewChangeApply],
+  [/^#\/admin$/, viewDashboard, true],
+  [/^#\/tasks$/, viewTasks, true],
+  [/^#\/search(?:\?.*)?$/, viewSearch, true],
+  [/^#\/regs$/, viewRegs, true],
+  [/^#\/reg\/([\w-]+)$/, viewReg, true],
+  [/^#\/changes$/, viewChanges, true],
+  [/^#\/change\/([\w-]+)$/, viewChange, true],
+  [/^#\/overview\/([\w-]+)$/, viewOverview, true],
+  [/^#\/spaces$/, viewSpaces, true],
+  [/^#\/space\/([\w-]*)$/, viewSpaceEdit, true],
+  [/^#\/settings$/, viewSettings, true],
+  [/^#\/admins$/, viewAdmins, true],
+  [/^#\/migrate$/, viewMigrate, true],
+  [/^#\/log$/, viewLog, true],
+];
+
+async function render() {
+  renderNav();
+  const hash = location.hash || '#/';
+  const view = $('#view');
+  for (const [re, fn, needLogin] of ROUTES) {
+    const m = re.exec(hash);
+    if (!m) continue;
+    if (needLogin && !isManager()) {
+      view.innerHTML = '<div class="card"><h1>請先登入</h1><p class="muted">管理功能需要用學院登記的 Google 帳號登入（右上角）。</p>' +
+        (state.me.loggedIn ? '<p class="notice warn">這個帳號（' + esc(state.me.email) + '）不在管理者名單上，請洽系統管理者。</p>' : '') + '</div>';
+      return;
+    }
+    view.innerHTML = '<p class="muted">載入中… Loading…</p>';
+    try {
+      await fn(view, m[1] ? decodeURIComponent(m[1]) : undefined);
+    } catch (e) {
+      view.innerHTML = '<div class="card notice bad"><p>' + esc(e.message) + '</p><button type="button" onclick="render()">重試 Retry</button></div>';
+    }
+    const h = $('h1', view);
+    if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+    return;
+  }
+  view.innerHTML = '<div class="card"><h1>找不到這個頁面 <span class="en">Page not found</span></h1><a href="#/">回首頁 Home</a></div>';
+}
+
+async function publicInit() {
+  if (!state.init) state.init = await api('public.init');
+  return state.init;
+}
+
+// ======================================================================
+// 申請人頁面（中英並呈）
+// ======================================================================
+
+async function viewHome(view) {
+  const init = await publicInit();
+  const open = init.spaces.filter((s) => s.open);
+  view.innerHTML = '<h1>' + bi('研究空間門禁申請', 'Research Space Access') + '</h1>' +
+    (isManager() ? '<p class="notice">您已登入管理帳號：<a href="#/admin">前往管理首頁</a></p>' : '') +
+    '<div class="grid">' +
+    open.map((s) => '<a class="big-link" href="#/apply/' + esc(s.code) + '"><div class="card"><h2>' + bi('申請 ' + s.name, 'Apply for ' + (s.nameEn || s.name)) + '</h2>' +
+      '<p class="muted small">' + bi('線上填寫後列印簽名表，請指導教授、系主任、院長簽名後交到系辦。最長 ' + s.maxMonths + ' 個月。',
+        'Fill in online, print the form, have it signed by your advisor, the department chair and the dean, then hand it in to the department office. Up to ' + s.maxMonths + ' months.') + '</p></div></a>').join('') +
+    (open.length ? '' : '<div class="card"><p>' + bi('目前沒有開放申請的空間。', 'No space is open for application at the moment.') + '</p></div>') +
+    '<a class="big-link" href="#/lookup"><div class="card"><h2>' + bi('查詢申請進度', 'Check application status') + '</h2><p class="muted small">' +
+      bi('用單號與手機查詢，也可以重印簽名表。', 'Use your application No. and mobile number. You can also reprint the form.') + '</p></div></a>' +
+    '<a class="big-link" href="#/change"><div class="card"><h2>' + bi('換卡（遺失、毀損、換新證）', 'Replace access card') + '</h2><p class="muted small">' +
+      bi('不必重新簽核。送出後舊卡會立即停用。', 'No new signatures needed. Your old card will be disabled right away.') + '</p></div></a>' +
+    '</div>';
+}
+
+async function viewApply(view, code) {
+  const init = await publicInit();
+  const s = init.spaces.find((x) => x.code === code);
+  if (!s || !s.open) { view.innerHTML = '<div class="card notice warn">' + bi('這個空間目前不開放申請。', 'This space is not open for application.') + ' <a href="#/">' + bi('回首頁', 'Home') + '</a></div>'; return; }
+  const today = init.today;
+  const shown = Date.now();
+  const sel = (id, name, list, zhEn, req, hint) => '<select ' + inputAttrs(id, name, { error: 1, hint }) + (req ? ' required' : '') + '><option value="">' + bi('請選擇', 'Select') .replace(/<[^>]+>/g, '') + '</option>' +
+    list.map((x) => '<option value="' + esc(x.v) + '">' + esc(x.t) + '</option>').join('') + '</select>';
+  view.innerHTML = '<h1>' + bi('申請 ' + s.name, 'Apply for ' + (s.nameEn || s.name)) + '</h1>' +
+    '<form id="applyForm" class="card" autocomplete="on">' +
+    '<p class="muted small">' + bi('標 * 為必填。', 'Fields marked * are required.') + '</p>' +
+    '<div class="fields">' +
+    field('a-name', '姓名', 'Full name', '<input ' + inputAttrs('a-name', '姓名', { error: 1 }) + ' required maxlength="60" autocomplete="name">', { required: 1, error: '請填姓名 Please enter your name.' }) +
+    field('a-sid', '學號', 'Student ID', '<input ' + inputAttrs('a-sid', '學號', { error: 1, hint: 1 }) + ' required maxlength="20" pattern="[A-Za-z0-9]{4,20}" autocapitalize="characters">',
+      { required: 1, hint: bi('例 M1149028（不是卡片內碼）', 'e.g. M1149028 (not the card number)'), error: '學號只能是英文字母與數字 Letters and digits only.' }) +
+    field('a-dept', '系所', 'Department', '<input ' + inputAttrs('a-dept', '系所', { error: 1 }) + ' required maxlength="60">', { required: 1, error: '請填系所 Please enter your department.' }) +
+    field('a-phone', '手機', 'Mobile', '<input ' + inputAttrs('a-phone', '手機', { error: 1, hint: 1 }) + ' type="tel" required maxlength="20" pattern="[0-9\\+\\-\\s\\(\\)]{8,20}" autocomplete="tel">',
+      { required: 1, hint: bi('查詢與換卡時核對', 'Used to look up your application'), error: '請填手機號碼 Please enter a valid mobile number.' }) +
+    field('a-email', 'Email', '', '<input ' + inputAttrs('a-email', 'Email', { error: 1, hint: 1 }) + ' type="email" required maxlength="100" autocomplete="email">',
+      { required: 1, hint: bi('通知都寄到這裡，建議用學校信箱', 'All notices go here; school email recommended'), error: 'Email 格式不對 Enter an email like you@cgu.edu.tw.' }) +
+    field('a-adv', '指導教授', 'Advisor', sel('a-adv', '指導教授', init.advisors.map((a) => ({ v: a.zh, t: a.zh + (a.en && a.en !== a.zh ? ' ' + a.en : '') })), 1, 1),
+      { required: 1, error: '請選指導教授 Please select your advisor.' }) +
+    field('a-nat', '國籍', 'Nationality', '<input ' + inputAttrs('a-nat', '國籍', { error: 1 }) + ' required maxlength="40" autocomplete="country-name">', { required: 1, error: '請填國籍 Please enter your nationality.' }) +
+    field('a-id', '身分', 'Identity', sel('a-id', '身分', init.identities.map((x) => ({ v: x, t: x })), 1), { required: 1, error: '請選身分 Please select your identity.' }) +
+    field('a-enr', '入學學期或交換期程', 'Enrollment / exchange term', '<input ' + inputAttrs('a-enr', '入學期程', { hint: 1 }) + ' maxlength="60">',
+      { hint: bi('例 115-1 入學、2027/08/31 結束交換', 'e.g. enrolled 115-1, exchange ends 2027/08/31') }) +
+    field('a-start', '預計起始日', 'Start date', '<input ' + inputAttrs('a-start', '預計起始日', { error: 1 }) + ' type="date" required min="' + today + '" value="' + today + '">',
+      { required: 1, error: '起始日不能早於今天 Start date cannot be in the past.' }) +
+    field('a-end', '預計結束日', 'End date', '<input ' + inputAttrs('a-end', '預計結束日', { error: 1, hint: 1 }) + ' type="date" required>',
+      { required: 1, hint: bi('最長 ' + s.maxMonths + ' 個月', 'Up to ' + s.maxMonths + ' months'), error: '結束日要在起始日之後、最長 ' + s.maxMonths + ' 個月 End date must be within ' + s.maxMonths + ' months of the start date.' }) +
+    '</div>' +
+    field('a-purpose', '研究內容', 'Purpose of request', '<textarea ' + inputAttrs('a-purpose', '研究內容', { error: 1 }) + ' required maxlength="500"></textarea>',
+      { required: 1, error: '請填研究內容 Please describe your research.' }) +
+    '<h2>' + bi('使用規範', 'Terms of use') + '</h2>' +
+    '<pre class="terms" tabindex="0" aria-label="使用規範全文 Terms of use">' + esc(s.terms) + '\n\n' + esc(s.termsEn) + '</pre>' +
+    (s.contactEmail || s.contactPhone ? '<p class="small muted">' + bi('空間管理聯絡', 'Space manager contact') + '：' + esc([s.contactEmail, s.contactPhone].filter(Boolean).join('　')) + '</p>' : '') +
+    '<div class="field"><label class="check"><input type="checkbox" id="a-agree" name="同意" required data-error="a-agree-err" aria-invalid="false"> <span>' +
+      bi('本人已閱讀並願意遵守以上使用規範', 'I have read and agree to comply with the above terms of use') + ' <span class="req" aria-hidden="true">*</span></span></label>' +
+      '<div class="error-msg" id="a-agree-err">錯誤 Error：請勾選同意 You must agree to the terms.</div></div>' +
+    '<div class="hp" aria-hidden="true"><label for="a-hp">請勿填寫</label><input id="a-hp" name="hp" tabindex="-1" autocomplete="off"></div>' +
+    '<div class="row end"><button class="primary" id="applyBtn">' + bi('送出申請', 'Submit') + '</button></div>' +
+    '</form>';
+  const start = $('#a-start'), end = $('#a-end');
+  const syncEnd = () => {
+    const max = start.value ? addMonthsInclusive(start.value, s.maxMonths) : '';
+    end.min = start.value || today;
+    end.max = max;
+    if (!end.value && max) end.value = max;
+  };
+  start.addEventListener('change', syncEnd);
+  syncEnd();
+  $('#applyForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target));
+    const payload = Object.assign({}, fd, { '空間': code, '同意': !!fd['同意'], _meta: { hp: fd.hp || '', elapsed: Math.round((Date.now() - shown) / 1000) } });
+    delete payload.hp;
+    const data = await act($('#applyBtn'), 'reg.apply', payload);
+    if (!data) return;
+    state.last = { reg: data.reg, space: data.space };
+    renderApplied(view, data.reg, data.space, true);
+  });
+}
+
+/** 送出後與查詢結果：狀態、下一步、列印簽名表。 */
+function renderApplied(view, reg, space, fresh) {
+  const waitForm = reg['狀態'] === '待交簽名表';
+  view.innerHTML = '<h1>' + (fresh ? bi('已送出申請', 'Application submitted') : bi('申請進度', 'Application status')) + '</h1>' +
+    '<div class="card stack">' +
+    '<dl class="kv"><dt>' + bi('單號', 'No.') + '</dt><dd class="mono"><strong>' + esc(reg['單號']) + '</strong></dd>' +
+    '<dt>' + bi('狀態', 'Status') + '</dt><dd>' + chip(reg['狀態']) + ' <span class="en" lang="en">' + esc(reg['狀態英文'] || REG_STATE_EN[reg['狀態']] || '') + '</span></dd>' +
+    '<dt>' + bi('空間', 'Space') + '</dt><dd>' + bi(space ? space.name : reg['空間'], space ? space.nameEn : '') + '</dd>' +
+    '<dt>' + bi('姓名', 'Name') + '</dt><dd>' + esc(reg['姓名']) + '（' + esc(reg['學號']) + '）</dd>' +
+    (reg['核准起始日'] ? '<dt>' + bi('使用期間', 'Period') + '</dt><dd>' + esc(reg['核准起始日']) + ' ～ ' + esc(reg['核准結束日'] || '') + '</dd>' : '') +
+    (reg['座位'] ? '<dt>' + bi('座位', 'Seat') + '</dt><dd>' + esc(reg['座位']) + '</dd>' : '') +
+    (reg['未核可原因'] ? '<dt>' + bi('原因', 'Reason') + '</dt><dd>' + esc(reg['未核可原因']) + '</dd>' : '') +
+    '</dl>' +
+    (waitForm ? '<div class="notice warn"><p><strong>' + bi('下一步', 'Next step') + '</strong></p><ol>' +
+      '<li>' + bi('列印簽名表。', 'Print the signature form.') + '</li>' +
+      '<li>' + bi('依序請 ' + (space ? space.signers.join('、') : '') + ' 簽名。', 'Have it signed by ' + (space ? space.signers.join(', ') : '') + ' in that order.') + '</li>' +
+      '<li>' + bi('於 ' + reg['簽名表期限'] + ' 前交到系辦，逾期申請自動作廢。', 'Hand it in to the department office by ' + reg['簽名表期限'] + '; otherwise the application is voided.') + '</li>' +
+      '</ol><p class="small">' + bi('請記下單號；查詢進度要用單號與手機。確認信已寄到您的 Email。', 'Keep your application No.; you need it and your mobile number to check status. A confirmation email has been sent.') + '</p></div>' +
+      '<div class="row"><button class="primary" id="printBtn">' + bi('列印簽名表', 'Print form') + '</button></div>' : '') +
+    '</div><p><a href="#/">' + bi('回首頁', 'Home') + '</a></p>';
+  if (waitForm) $('#printBtn').onclick = () => printForm(reg, space);
+}
+
+async function viewLookup(view) {
+  view.innerHTML = '<h1>' + bi('查詢申請進度', 'Check application status') + '</h1>' +
+    '<form id="lkForm" class="card"><div class="fields">' +
+    field('lk-id', '單號', 'Application No.', '<input ' + inputAttrs('lk-id', 'id', { error: 1, hint: 1 }) + ' required autocapitalize="characters" maxlength="20">',
+      { required: 1, hint: bi('S 開頭是申請、C 開頭是換卡', 'S… for applications, C… for card replacement'), error: '請填單號 Please enter the No.' }) +
+    field('lk-phone', '手機', 'Mobile', '<input ' + inputAttrs('lk-phone', 'phone', { error: 1 }) + ' type="tel" required autocomplete="tel">', { required: 1, error: '請填手機 Please enter your mobile number.' }) +
+    '</div><div class="row end"><button class="primary" id="lkBtn">' + bi('查詢', 'Look up') + '</button></div></form><div id="lkOut"></div>';
+  $('#lkForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target));
+    const data = await act($('#lkBtn'), 'lookup', { id: fd.id, phone: fd.phone });
+    if (!data) return;
+    if (data.kind === 'change') {
+      const c = data.change;
+      $('#lkOut').innerHTML = '<div class="card"><dl class="kv"><dt>' + bi('單號', 'No.') + '</dt><dd class="mono">' + esc(c['單號']) + '</dd>' +
+        '<dt>' + bi('狀態', 'Status') + '</dt><dd>' + chip(c['狀態']) + ' <span class="en" lang="en">' + esc(c['狀態英文']) + '</span></dd>' +
+        '<dt>' + bi('原因', 'Reason') + '</dt><dd>' + esc(c['原因']) + '</dd>' +
+        (c['未核可原因'] ? '<dt>' + bi('未核可原因', 'Reason not approved') + '</dt><dd>' + esc(c['未核可原因']) + '</dd>' : '') + '</dl></div>';
+      return;
+    }
+    renderApplied($('#lkOut'), data.reg, data.space, false);
+  });
+}
+
+async function viewChangeApply(view) {
+  const init = await publicInit();
+  const shown = Date.now();
+  view.innerHTML = '<h1>' + bi('換卡申請', 'Card replacement') + '</h1>' +
+    '<div class="notice"><p>' + bi('換卡不需要重新簽核。送出後舊卡會立即安排停用；核可後請帶新卡本人找門禁管理人讀卡。',
+      'No new signatures are needed. Your old card will be disabled right away; once approved, bring your new card in person to the access manager.') + '</p>' +
+    '<p class="small">' + bi('要延長使用期間或換空間，請改填新申請。', 'To extend your period or change space, please submit a new application.') + '</p></div>' +
+    '<form id="chForm" class="card"><div class="fields">' +
+    field('ch-sid', '學號', 'Student ID', '<input ' + inputAttrs('ch-sid', '學號', { error: 1 }) + ' required maxlength="20" autocapitalize="characters">', { required: 1, error: '請填學號 Please enter your student ID.' }) +
+    field('ch-phone', '手機', 'Mobile', '<input ' + inputAttrs('ch-phone', '手機', { error: 1, hint: 1 }) + ' type="tel" required autocomplete="tel">',
+      { required: 1, hint: bi('申請時填的手機', 'The mobile number on your application'), error: '請填手機 Please enter your mobile number.' }) +
+    field('ch-reason', '原因', 'Reason', '<select ' + inputAttrs('ch-reason', '原因', { error: 1 }) + ' required><option value="">請選擇 Select</option>' +
+      init.reasons.map((r) => '<option>' + esc(r) + '</option>').join('') + '</select>', { required: 1, error: '請選原因 Please select a reason.' }) +
+    '</div>' + field('ch-note', '說明', 'Note', '<textarea ' + inputAttrs('ch-note', '說明') + ' maxlength="300"></textarea>') +
+    '<div class="hp" aria-hidden="true"><label for="ch-hp">請勿填寫</label><input id="ch-hp" name="hp" tabindex="-1" autocomplete="off"></div>' +
+    '<div class="row end"><button class="primary" id="chBtn">' + bi('送出', 'Submit') + '</button></div></form>';
+  $('#chForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target));
+    const payload = Object.assign({}, fd, { _meta: { hp: fd.hp || '', elapsed: Math.round((Date.now() - shown) / 1000) } });
+    delete payload.hp;
+    const data = await act($('#chBtn'), 'change.apply', payload);
+    if (!data) return;
+    view.innerHTML = '<h1>' + bi('已送出換卡申請', 'Request submitted') + '</h1><div class="card"><dl class="kv"><dt>' + bi('單號', 'No.') + '</dt><dd class="mono"><strong>' + esc(data.change['單號']) + '</strong></dd>' +
+      '<dt>' + bi('狀態', 'Status') + '</dt><dd>' + chip(data.change['狀態']) + ' <span class="en">' + esc(data.change['狀態英文']) + '</span></dd></dl>' +
+      '<p>' + bi('舊卡已安排停用。核可後會寄信通知您帶新卡讀卡。', 'Your old card is being disabled. We will email you once approved.') + '</p></div><p><a href="#/">' + bi('回首頁', 'Home') + '</a></p>';
+  });
+}
+
+// ---------- 簽名表（列印） ----------
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = resolve; s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+async function printForm(reg, space) {
+  let qrSvg = '';
+  try {
+    if (!window.qrcode) await loadScript(QRCODE_URL);
+    const qr = qrcode(0, 'M');
+    qr.addData((state.config.siteUrl || location.href.split('#')[0]) + '#/reg/' + reg['單號']);
+    qr.make();
+    qrSvg = qr.createSvgTag({ cellSize: 3, margin: 0, scalable: true });
+  } catch (e) { /* QR 載不到也照印，單號還在 */ }
+  const row = (zh, en, v) => '<tr><th>' + esc(zh) + ' ' + esc(en) + '</th><td>' + esc(v) + '</td></tr>';
+  const signers = space ? space.signers : ['指導教授 Advisor', '系主任 Department Chair', '院長（空間管理委員會）Dean (Space Committee)'];
+  $('#printSheet').innerHTML =
+    '<div class="head"><div><h1>長庚大學智慧運算學院　研究空間門禁申請單</h1>' +
+    '<p class="sub">CGU College of Intelligent Computing — Research Space Access Application</p>' +
+    '<p class="sub">' + esc(space ? space.name + ' ' + (space.nameEn || '') : reg['空間']) + '</p></div>' +
+    '<div><div class="qr">' + qrSvg + '</div><div class="mono">' + esc(reg['單號']) + '</div></div></div>' +
+    '<table>' + row('單號', 'No.', reg['單號']) + row('姓名', 'Name', reg['姓名']) + row('學號', 'Student ID', reg['學號']) +
+    row('系所', 'Department', reg['系所']) + row('手機', 'Mobile', reg['手機']) + row('Email', '', reg['Email']) +
+    row('指導教授', 'Advisor', reg['指導教授']) + row('國籍', 'Nationality', reg['國籍']) + row('身分', 'Identity', reg['身分']) +
+    row('入學學期或交換期程', 'Enrollment', reg['入學期程']) + row('預計使用期間', 'Period', reg['預計起始日'] + ' ～ ' + reg['預計結束日']) +
+    row('研究內容', 'Purpose', reg['研究內容']) + row('申請時間', 'Submitted', reg['申請時間']) + row('同意使用規範', 'Agreed to terms', reg['同意時間']) +
+    row('簽名表繳交期限', 'Form due', reg['簽名表期限']) + '</table>' +
+    '<div class="terms"><strong>使用規範 Terms of Use</strong>\n' + esc(space ? space.terms : '') + '\n' + esc(space ? space.termsEn : '') +
+    (space && (space.contactEmail || space.contactPhone) ? '\n聯絡 Contact：' + esc([space.contactEmail, space.contactPhone].filter(Boolean).join('　')) : '') + '</div>' +
+    '<div class="signs">' + signers.map((s) => '<div>' + esc(s) + '<br>簽名 Signature／日期 Date</div>').join('') + '</div>' +
+    '<div class="office">系辦收件 Received by department office：收件人 ＿＿＿＿＿＿　日期 ＿＿＿＿＿＿</div>';
+  document.body.classList.add('printing');
+  const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  window.print();
+}
+
+// ======================================================================
+// 管理頁（中文）
+// ======================================================================
+
+function table(cols, rows, empty) {
+  if (!rows.length) return '<p class="muted">' + esc(empty || '沒有資料') + '</p>';
+  return '<div class="table-wrap" tabindex="0" role="region" aria-label="清單"><table><thead><tr>' + cols.map((c) => '<th scope="col">' + esc(c[0]) + '</th>').join('') +
+    '</tr></thead><tbody>' + rows.map((r) => '<tr' + (r._cls ? ' class="' + r._cls + '"' : '') + '>' + cols.map((c) => '<td data-label="' + esc(c[0]) + '">' + c[1](r) + '</td>').join('') + '</tr>').join('') +
+    '</tbody></table></div>';
+}
+const regLink = (r) => '<a class="mono" href="#/reg/' + esc(r['單號']) + '">' + esc(r['單號']) + '</a>';
+const changeLink = (c) => '<a class="mono" href="#/change/' + esc(c['單號']) + '">' + esc(c['單號']) + '</a>';
+const who = (r) => esc(r['姓名']) + ' <span class="muted small">' + esc(r['學號']) + '</span>';
+
+async function viewDashboard(view) {
+  const d = await api('dashboard');
+  const list = (title, rows, fmt) => rows.length ? '<h3>' + esc(title) + '（' + rows.length + '）</h3><ul>' + rows.map((r) => '<li>' + fmt(r) + '</li>').join('') + '</ul>' : '';
+  view.innerHTML = '<h1>管理首頁</h1>' +
+    '<form id="qs" class="row" role="search" style="margin-bottom:14px"><label class="visually-hidden" for="qsInput">查詢</label>' +
+    '<input id="qsInput" placeholder="查學號、姓名、卡號、座位、物品編號、單號" style="flex:1"><button class="primary">查詢</button></form>' +
+    d.spaces.map((s) => {
+      const t = s.todo;
+      const todo = list('待核可（依交齊順序）', t.waitApprove, (r) => regLink(r) + ' ' + who(r)) +
+        list('待讀卡', t.waitRead, (r) => regLink(r) + ' ' + who(r) + (r['座位'] ? ' 座位 ' + esc(r['座位']) : '')) +
+        list('卡機工作', t.tasks, (x) => chip(x['類型']) + ' <span class="mono">' + esc(x['卡號']) + '</span> ' + who(x) + ' <a href="#/tasks">去處理</a>') +
+        list('換卡', t.changes, (c) => changeLink(c) + ' ' + who(c) + ' ' + chip(c['狀態']) + ' ' + esc(c['原因'])) +
+        list('剛開通、還沒登記物品', t.newlyOpened, (r) => regLink(r) + ' ' + who(r) + ' 座位 ' + esc(r['座位'])) +
+        list('待收回物品', t.collect, (r) => regLink(r) + ' ' + who(r) + '：' + esc(r.items)) +
+        list('待交簽名表', t.waitForm, (r) => regLink(r) + ' ' + who(r));
+      const counts = Object.keys(s.counts).filter((k) => s.counts[k]).map((k) => chip(k) + ' ' + s.counts[k]).join('　');
+      return '<section class="card"><div class="row" style="justify-content:space-between"><h2>' + esc(s.name) + ' ' + (s.open ? '<span class="chip ok">開放申請</span>' : '<span class="chip">不開放</span>') + '</h2>' +
+        '<a href="#/overview/' + esc(s.code) + '">使用中名單</a></div>' +
+        '<p>名額 <strong>' + s.used + '／' + s.capacity + '</strong>　空座位 ' + s.freeSeats + (s.duties.length ? '　<span class="muted">我的工作：' + esc(s.duties.join('、')) + '</span>' : '') + '</p>' +
+        (counts ? '<p class="small">' + counts + '</p>' : '') + (todo || '<p class="muted">沒有要您處理的事。</p>') + '</section>';
+    }).join('');
+  $('#qs').addEventListener('submit', (e) => { e.preventDefault(); location.hash = '#/search?q=' + encodeURIComponent($('#qsInput').value); });
+}
+
+async function viewSearch(view) {
+  const q0 = decodeURIComponent((location.hash.split('?q=')[1] || ''));
+  view.innerHTML = '<h1>查詢</h1><form id="sForm" class="row card" role="search"><label class="visually-hidden" for="sq">查詢內容</label>' +
+    '<input id="sq" placeholder="學號、姓名、卡號（含舊卡）、座位、物品編號、單號、Email" style="flex:1" value="' + esc(q0) + '"><button class="primary" id="sBtn">查詢</button></form><div id="sOut"></div>';
+  const run = async () => {
+    const q = $('#sq').value.trim();
+    if (!q) return;
+    const d = await act($('#sBtn'), 'search', { q });
+    if (!d) return;
+    $('#sOut').innerHTML = (d.people.length ? '' : '<p class="muted">找不到符合的人。</p>') + d.people.map((p) =>
+      '<section class="card"><h2>' + esc(p['姓名']) + ' <span class="mono muted">' + esc(p['學號']) + '</span></h2><p class="small muted">' + esc(p['Email']) + '　' + esc(p['手機']) + '</p>' +
+      '<h3>登記單</h3>' + table([['單號', regLink], ['空間', (r) => esc(r['空間'])], ['狀態', (r) => chip(r['狀態'])], ['座位', (r) => esc(r['座位'])],
+        ['卡號', (r) => '<span class="mono">' + esc(r['卡號']) + '</span>'], ['期間', (r) => esc(r['核准起始日']) + ' ～ ' + esc(r['核准結束日'])]], p.regs) +
+      (p.changes.length ? '<h3>換卡</h3>' + table([['單號', changeLink], ['狀態', (c) => chip(c['狀態'])], ['原因', (c) => esc(c['原因'])],
+        ['舊卡→新卡', (c) => '<span class="mono">' + esc(c['舊卡號']) + ' → ' + esc(c['新卡號']) + '</span>'], ['申請時間', (c) => esc(c['申請時間'])]], p.changes) : '') +
+      (p.items.length ? '<h3>借用物品</h3>' + table([['物品', (i) => esc(i['類別'] + ' ' + i['編號'])], ['狀態', (i) => chip(i['狀態'])], ['借出', (i) => esc(i['借出時間'])],
+        ['歸還', (i) => esc(i['歸還時間'])], ['登記單', (i) => '<a href="#/reg/' + esc(i['登記單號']) + '">' + esc(i['登記單號']) + '</a>']], p.items) : '') + '</section>').join('') +
+      (d.more ? '<p class="muted">結果太多，只列前 50 人，請再縮小範圍。</p>' : '');
+  };
+  $('#sForm').addEventListener('submit', (e) => { e.preventDefault(); history.replaceState(null, '', '#/search?q=' + encodeURIComponent($('#sq').value)); run(); });
+  if (q0) run();
+}
+
+const STATE_FILTERS = ['待交簽名表', '待核可', '待讀卡', '待錄卡', '使用中', '待刪卡', '已結束', '已作廢', '未核可'];
+
+async function viewRegs(view) {
+  const sp = await api('space.list');
+  view.innerHTML = '<h1>登記單</h1><div class="card row"><label for="fSpace">空間</label><select id="fSpace" style="width:auto"><option value="">全部</option>' +
+    sp.rows.map((s) => '<option>' + esc(s['空間代碼']) + '</option>').join('') + '</select>' +
+    '<label for="fState">狀態</label><select id="fState" style="width:auto"><option value="">全部</option>' + STATE_FILTERS.map((s) => '<option>' + s + '</option>').join('') + '</select></div><div id="rOut"></div>';
+  const run = async () => {
+    const d = await api('reg.list', { space: $('#fSpace').value, states: $('#fState').value ? [$('#fState').value] : [] });
+    $('#rOut').innerHTML = table([['單號', regLink], ['空間', (r) => esc(r['空間'])], ['狀態', (r) => chip(r['狀態'])], ['姓名', who], ['指導教授', (r) => esc(r['指導教授'])],
+      ['座位', (r) => esc(r['座位'])], ['申請時間', (r) => esc(String(r['申請時間']).slice(0, 10))], ['結束日', (r) => esc(r['核准結束日'] || r['預計結束日'])]], d.rows);
+  };
+  $('#fSpace').onchange = run; $('#fState').onchange = run;
+  await run();
+}
+
+async function viewReg(view, id) {
+  const d = await api('reg.get', { id });
+  const r = d.reg, s = d.space, can = d.can;
+  const st = r['狀態'];
+  const kv = (k, v) => String(v || '').replace(/<[^>]+>/g, '').trim() ? '<dt>' + esc(k) + '</dt><dd>' + v + '</dd>' : '';
+  let actions = '';
+
+  if ((st === '待交簽名表' || st === '待核可') && can.approve) {
+    const scans = String(r['簽核單'] || '').split(',').filter(Boolean);
+    actions += '<section class="card"><h2>簽名表</h2>' +
+      (scans.length ? '<p>已上傳 ' + scans.length + ' 個檔案：' + scans.map((f, i) => '<button type="button" class="small" data-scan="' + esc(f) + '">看第 ' + (i + 1) + ' 個</button>').join(' ') + '</p>' : '<p class="muted">還沒上傳。</p>') +
+      '<div class="row"><label for="scanFile" class="visually-hidden">簽名表掃描檔</label><input type="file" id="scanFile" accept="application/pdf,image/jpeg,image/png"><button type="button" id="scanUp">上傳掃描檔</button>' +
+      '<button type="button" id="printAgain">列印簽名表</button></div>' +
+      (st === '待交簽名表' ? '<div class="row" style="margin-top:10px"><button type="button" class="primary" id="signedBtn"' + (scans.length ? '' : ' disabled') + '>✓ 簽名表已交齊</button>' +
+        '<button type="button" class="danger" id="rejectBtn">退件</button></div><p class="small muted">簽名表期限 ' + esc(r['簽名表期限']) + '，逾期自動作廢。</p>' : '') + '</section>';
+  }
+  if (st === '待核可' && can.approve) {
+    const occ = d.occupancy;
+    actions += '<section class="card"><h2>核可</h2><p>排序：第 <strong>' + d.queuePosition + '</strong>／' + d.queueLength + ' 位（依簽名表交齊時間）　名額 ' + occ.used + '／' + occ.capacity + '</p>' +
+      (occ.used >= occ.capacity ? '<p class="notice bad">名額已滿，要先提高人數上限或等有人結束。</p>' : '') +
+      '<form id="apForm"><div class="fields">' +
+      (occ.seats.length ? '<div class="field"><label for="apSeat">座位</label><select id="apSeat" name="seat" required>' + occ.freeSeats.map((x) => '<option>' + esc(x) + '</option>').join('') + '</select></div>' : '') +
+      '<div class="field"><label for="apStart">核准起始日</label><input type="date" id="apStart" name="start" value="' + esc(r['預計起始日']) + '" required></div>' +
+      '<div class="field"><label for="apEnd">核准結束日</label><input type="date" id="apEnd" name="end" value="' + esc(r['預計結束日']) + '" required><span class="hint">最長 ' + s.maxMonths + ' 個月</span></div>' +
+      '</div><div class="row"><button class="primary" id="apBtn">核可</button><button type="button" class="danger" id="rejectBtn2">退件</button></div></form></section>';
+  }
+  if (st === '待讀卡' && can.gate) {
+    actions += '<section class="card"><h2>讀卡</h2><form id="rcForm" class="stack">' +
+      '<label class="check"><input type="checkbox" name="identityChecked" required> <span>已核對學生證，確認是本人（' + esc(r['姓名']) + '，' + esc(r['學號']) + '）</span></label>' +
+      '<div class="field"><label for="rcCard">卡片內碼（讀卡機刷卡，8 位數字）</label><input id="rcCard" name="card" class="card-input" inputmode="numeric" autocomplete="off" required pattern="\\d{8}|\\d{10}" maxlength="10"></div>' +
+      '<button class="primary" id="rcBtn">讀入並通知錄卡</button></form></section>';
+  }
+  const pendingTasks = d.tasks.filter((t) => t['狀態'] === '待處理');
+  if (pendingTasks.length && can.record) {
+    actions += '<section class="card"><h2>卡機工作</h2>' + pendingTasks.map(taskCard).join('') + '</section>';
+  }
+  if ((st === '使用中' || st === '待刪卡') && (can.items || d.items.length)) {
+    actions += '<section class="card"><h2>借用物品</h2>' +
+      table([['物品', (i) => esc(i['類別'] + ' ' + i['編號'])], ['狀態', (i) => chip(i['狀態'])], ['借出', (i) => esc(String(i['借出時間']).slice(0, 16))],
+        ['歸還', (i) => esc(String(i['歸還時間']).slice(0, 16))], ['', (i) => i['狀態'] === '借用中' && can.items ? '<button type="button" class="small" data-return="' + esc(i['明細編號']) + '">已歸還</button>' : '']], d.items, '還沒有借用物品') +
+      (st === '使用中' && can.items ? '<form id="itForm" class="row" style="margin-top:10px"><label for="itCat" class="visually-hidden">類別</label><select id="itCat" name="category" style="width:auto">' +
+        d.categories.map((c) => '<option value="' + esc(c.code) + '">' + esc(c.code + ' ' + c.name) + '</option>').join('') + '</select>' +
+        '<label for="itCode" class="visually-hidden">編號</label><input id="itCode" name="code" required placeholder="編號（例 3F-L056、152）" style="flex:1;min-width:10em" pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*">' +
+        '<button class="primary" id="itBtn">登記借出</button></form>' : '') + '</section>';
+  }
+  if (['待讀卡', '待錄卡', '使用中'].indexOf(st) !== -1 && (can.approve || can.gate)) {
+    actions += '<section class="card"><h2>期間</h2><div class="row">' +
+      (can.approve ? '<button type="button" id="setEndBtn">改結束日</button>' : '') +
+      (st === '使用中' ? '<button type="button" class="danger" id="endBtn">提前結束（刪卡）</button>' : '') + '</div></section>';
+  }
+  if (can.cancel && ['已結束', '已作廢', '未核可', '待刪卡'].indexOf(st) === -1) {
+    actions += '<p><button type="button" class="danger small" id="cancelBtn">取消這張單（Admin）</button></p>';
+  }
+
+  view.innerHTML = '<p><a href="#/regs">← 登記單</a></p><h1>' + esc(r['單號']) + ' ' + chip(st) + '</h1>' +
+    (st === '待錄卡' ? '<p class="notice">卡號已讀入，等錄卡人員到卡機設定。</p>' : '') +
+    (st === '待刪卡' ? '<p class="notice bad">已結束使用，等錄卡人員到卡機刪卡。</p>' : '') +
+    (r['已遮蔽'] === '是' ? '<p class="notice">保留期滿，個資已遮蔽。</p>' : '') +
+    actions +
+    '<section class="card"><h2>申請資料</h2><dl class="kv">' +
+    kv('空間', esc(s.name)) + kv('姓名', esc(r['姓名'])) + kv('學號', '<span class="mono">' + esc(r['學號']) + '</span>') + kv('系所', esc(r['系所'])) +
+    kv('手機', esc(r['手機'])) + kv('Email', esc(r['Email'])) + kv('指導教授', esc(r['指導教授'])) + kv('國籍', esc(r['國籍'])) + kv('身分', esc(r['身分'])) +
+    kv('入學期程', esc(r['入學期程'])) + kv('預計期間', esc(r['預計起始日']) + (r['預計起始日'] ? ' ～ ' : '') + esc(r['預計結束日'])) + kv('研究內容', esc(r['研究內容'])) +
+    kv('核准期間', esc(r['核准起始日']) + (r['核准起始日'] || r['核准結束日'] ? ' ～ ' + esc(r['核准結束日'] || '（未填）') : '')) + kv('座位', esc(r['座位'])) +
+    kv('卡號', '<span class="mono">' + esc(r['卡號']) + '</span>') + kv('卡機上', '<span class="mono">' + esc(r['機上卡號']) + '</span>') +
+    kv('申請時間', esc(r['申請時間'])) + kv('簽名表交齊', esc(r['簽名表交齊時間']) + ' ' + esc(r['簽名表交齊經手'])) + kv('核可', esc(r['核可時間']) + ' ' + esc(r['核可經手'])) +
+    kv('讀卡', esc(r['讀卡時間']) + ' ' + esc(r['讀卡經手'])) + kv('開通', esc(r['開通時間'])) + kv('結束原因', esc(r['結束原因'])) + kv('未核可原因', esc(r['未核可原因'])) +
+    kv('來源', esc(r['來源'])) + '</dl>' +
+    '<form id="noteForm" style="margin-top:12px"><label for="note">管理備註</label><textarea id="note" name="note" maxlength="1000">' + esc(r['管理備註']) + '</textarea>' +
+    '<div class="row end"><button class="small" id="noteBtn">存備註</button></div></form></section>' +
+    (d.tasks.length ? '<section class="card"><h2>卡機工作紀錄</h2>' + table([['工作', (t) => esc(t['工作編號'])], ['類型', (t) => chip(t['類型'])], ['卡號', (t) => '<span class="mono">' + esc(t['卡號']) + '</span>'],
+      ['狀態', (t) => chip(t['狀態'])], ['建立', (t) => esc(t['建立時間'])], ['完成', (t) => esc(t['完成時間']) + ' ' + esc(t['完成經手'])]], d.tasks) + '</section>' : '') +
+    (d.others.length || d.changes.length ? '<section class="card"><h2>同一人的其他紀錄</h2>' +
+      table([['單號', regLink], ['空間', (x) => esc(x['空間'])], ['狀態', (x) => chip(x['狀態'])], ['期間', (x) => esc(x['核准起始日']) + ' ～ ' + esc(x['核准結束日'])]], d.others, '沒有其他登記單') +
+      (d.changes.length ? table([['換卡單', changeLink], ['狀態', (c) => chip(c['狀態'])], ['原因', (c) => esc(c['原因'])], ['申請時間', (c) => esc(c['申請時間'])]], d.changes) : '') + '</section>' : '');
+
+  const again = () => viewReg(view, id);
+  view.querySelectorAll('[data-scan]').forEach((b) => { b.onclick = () => openScan(id, b.dataset.scan, b); });
+  if ($('#printAgain')) $('#printAgain').onclick = () => printForm(r, s);
+  if ($('#scanUp')) $('#scanUp').onclick = async () => {
+    const f = $('#scanFile').files[0];
+    if (!f) return toast('請先選檔案', true);
+    if (f.size > 10 * 1024 * 1024) return toast('檔案超過 10 MB', true);
+    const data = await fileBase64(f);
+    if (await act($('#scanUp'), 'reg.uploadScan', { id, mime: f.type, name: f.name, data }, '已上傳')) again();
+  };
+  if ($('#signedBtn')) $('#signedBtn').onclick = async () => { if (await act($('#signedBtn'), 'reg.signed', { id }, '已標記簽名表交齊')) again(); };
+  ['#rejectBtn', '#rejectBtn2'].forEach((sel) => {
+    if (!$(sel)) return;
+    $(sel).onclick = async () => {
+      const v = await reasonDlg('退件（未核可）', '原因（會寄給申請人）', '退件');
+      if (v && await act(null, 'reg.reject', { id, reason: v.reason }, '已退件')) again();
+    };
+  });
+  if ($('#apForm')) $('#apForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target));
+    if (await act($('#apBtn'), 'reg.approve', Object.assign({ id }, fd), '已核可，已通知申請人與門禁管理人')) again();
+  });
+  if ($('#rcForm')) {
+    $('#rcCard').focus();
+    $('#rcForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      if (await act($('#rcBtn'), 'reg.readCard', { id, card: fd.get('card'), identityChecked: !!fd.get('identityChecked') }, '已讀入，已通知錄卡人員')) again();
+    });
+  }
+  bindTaskButtons(view, again);
+  if ($('#itForm')) $('#itForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target));
+    if (await act($('#itBtn'), 'item.add', Object.assign({ regId: id }, fd), '已登記')) again();
+  });
+  view.querySelectorAll('[data-return]').forEach((b) => {
+    b.onclick = async () => { if (await act(b, 'item.return', { id: b.dataset.return }, '已登記歸還')) again(); };
+  });
+  if ($('#setEndBtn')) $('#setEndBtn').onclick = async () => {
+    const v = await openDialog('改結束日', (r['核准起始日'] ? '' : '<div class="field"><label for="dStart">核准起始日</label><input type="date" id="dStart" name="start" required></div>') +
+      '<div class="field"><label for="dEnd">核准結束日</label><input type="date" id="dEnd" name="end" required value="' + esc(r['核准結束日']) + '"><span class="hint">最長 ' + s.maxMonths + ' 個月</span></div>' +
+      '<div class="field"><label for="dWhy">原因</label><input id="dWhy" name="reason"></div>', '儲存');
+    if (v && await act(null, 'reg.setEnd', Object.assign({ id }, v), '已更新結束日')) again();
+  };
+  if ($('#endBtn')) $('#endBtn').onclick = async () => {
+    const v = await reasonDlg('提前結束', '原因（例：畢業、違規）。會產生刪卡工作。', '結束並刪卡');
+    if (v && await act(null, 'reg.end', { id, reason: v.reason }, '已結束，已通知錄卡人員刪卡')) again();
+  };
+  if ($('#cancelBtn')) $('#cancelBtn').onclick = async () => {
+    const v = await reasonDlg('取消這張單', '原因', '取消');
+    if (v && await act(null, 'reg.cancel', { id, reason: v.reason }, '已取消')) again();
+  };
+  $('#noteForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await act($('#noteBtn'), 'reg.note', { id, note: $('#note').value }, '已存備註');
+  });
+}
+
+function fileBase64(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result).split(',')[1]);
+    fr.onerror = reject;
+    fr.readAsDataURL(file);
+  });
+}
+
+async function openScan(id, fileId, btn) {
+  const d = await act(btn, 'reg.scan', { id, fileId });
+  if (!d) return;
+  const bytes = Uint8Array.from(atob(d.data), (c) => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: d.mime }));
+  window.open(url, '_blank', 'noopener');
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function taskCard(t) {
+  const del = t['類型'] === '刪除卡號';
+  return '<div class="card task" style="border-color:' + (del ? 'var(--bad)' : 'var(--line)') + '">' +
+    '<div>' + chip(t['類型']) + '<div class="small muted">' + esc(t['空間']) + '</div></div>' +
+    '<div><div class="cardno mono">' + esc(t['卡號']) + '</div><div>' + who(t) + (t['座位'] ? '　座位 ' + esc(t['座位']) : '') + '</div>' +
+    '<div class="small muted">' + esc(t['備註']) + '　來源 <a href="#/' + (String(t['來源單號']).charAt(0) === 'C' ? 'change/' : 'reg/') + esc(t['來源單號']) + '">' + esc(t['來源單號']) + '</a>　建立 ' + esc(String(t['建立時間']).slice(0, 16)) + '</div></div>' +
+    (t['狀態'] === '待處理' ? '<button type="button" class="primary" data-done="' + esc(t['工作編號']) + '" data-desc="' + esc(t['類型'] + ' ' + t['卡號'] + '（' + t['姓名'] + '）') + '">已在卡機完成</button>'
+      : '<div>' + chip(t['狀態']) + '<div class="small muted">' + esc(t['完成時間']) + '</div></div>') + '</div>';
+}
+
+function bindTaskButtons(root, after) {
+  root.querySelectorAll('[data-done]').forEach((b) => {
+    b.onclick = async () => {
+      const ok = await confirmDlg('確認已在卡機上完成？', b.dataset.desc, '已完成');
+      if (ok && await act(b, 'task.done', { id: b.dataset.done }, '已完成')) after();
+    };
+  });
+}
+
+async function viewTasks(view) {
+  const all = location.hash.indexOf('all') !== -1;
+  const d = await api('task.list', { scope: all ? 'all' : 'pending' });
+  view.innerHTML = '<h1>卡機工作</h1><p class="row"><span class="muted">' + (all ? '最近 300 筆（含已完成）' : '待處理（刪除卡號排最前面）') + '</span>' +
+    '<button type="button" class="small" id="toggleAll">' + (all ? '只看待處理' : '看全部紀錄') + '</button></p>' +
+    (d.rows.length ? d.rows.map(taskCard).join('') : '<div class="card"><p class="muted">沒有待處理的卡機工作。</p></div>');
+  $('#toggleAll').onclick = () => { history.replaceState(null, '', all ? '#/tasks' : '#/tasks?all'); viewTasks(view); };
+  bindTaskButtons(view, () => viewTasks(view));
+}
+ROUTES.unshift([/^#\/tasks\?all$/, viewTasks, true]);
+
+async function viewChanges(view) {
+  const d = await api('change.list', {});
+  view.innerHTML = '<h1>換卡單</h1>' + table([['單號', changeLink], ['狀態', (c) => chip(c['狀態'])], ['姓名', who], ['原因', (c) => esc(c['原因'])],
+    ['舊卡→新卡', (c) => '<span class="mono">' + esc(c['舊卡號']) + ' → ' + esc(c['新卡號']) + '</span>'], ['申請時間', (c) => esc(c['申請時間'])]], d.rows);
+}
+
+async function viewChange(view, id) {
+  const d = await api('change.get', { id });
+  const c = d.change, can = d.can;
+  let actions = '';
+  if (c['狀態'] === '待核可' && can.approve) {
+    actions += '<section class="card"><h2>核可</h2><p>確認申請人仍在有效期內、空間與期間不變。不需要簽名表。</p><div class="row"><button class="primary" id="cApprove">核可</button><button class="danger" id="cReject">退件</button></div></section>';
+  }
+  if (c['狀態'] === '待讀卡' && can.gate) {
+    actions += '<section class="card"><h2>讀新卡</h2><form id="crForm" class="stack"><label class="check"><input type="checkbox" name="identityChecked" required> <span>已核對學生證，確認是本人（' + esc(c['姓名']) + '）</span></label>' +
+      '<div class="field"><label for="crCard">新卡內碼（8 位數字）</label><input id="crCard" name="card" class="card-input" inputmode="numeric" autocomplete="off" required pattern="\\d{8}|\\d{10}" maxlength="10"></div>' +
+      '<button class="primary" id="crBtn">讀入並通知錄卡</button></form></section>';
+  }
+  const pending = d.tasks.filter((t) => t['狀態'] === '待處理');
+  if (pending.length) actions += '<section class="card"><h2>卡機工作</h2>' + pending.map(taskCard).join('') + '</section>';
+  if (can.cancel && ['已完成', '未核可', '已取消'].indexOf(c['狀態']) === -1) actions += '<p><button class="danger small" id="cCancel">取消這張換卡單（Admin）</button></p>';
+  view.innerHTML = '<p><a href="#/changes">← 換卡單</a></p><h1>' + esc(c['單號']) + ' ' + chip(c['狀態']) + '</h1>' + actions +
+    '<section class="card"><dl class="kv"><dt>姓名</dt><dd>' + who(c) + '</dd><dt>原因</dt><dd>' + esc(c['原因']) + (c['說明'] ? '：' + esc(c['說明']) : '') + '</dd>' +
+    '<dt>舊卡</dt><dd class="mono">' + esc(c['舊卡號']) + '</dd><dt>新卡</dt><dd class="mono">' + esc(c['新卡號']) + '</dd>' +
+    '<dt>申請</dt><dd>' + esc(c['申請時間']) + ' ' + esc(c['申請來源']) + '</dd><dt>核可</dt><dd>' + esc(c['核可時間']) + ' ' + esc(c['核可經手']) + '</dd>' +
+    (c['未核可原因'] ? '<dt>未核可原因</dt><dd>' + esc(c['未核可原因']) + '</dd>' : '') + '</dl></section>' +
+    '<section class="card"><h2>相關登記單</h2>' + table([['單號', regLink], ['空間', (r) => esc(r['空間'])], ['狀態', (r) => chip(r['狀態'])], ['卡號', (r) => '<span class="mono">' + esc(r['卡號']) + '</span>']], d.regs) +
+    '<h3>卡機工作</h3>' + table([['類型', (t) => chip(t['類型'])], ['卡號', (t) => '<span class="mono">' + esc(t['卡號']) + '</span>'], ['空間', (t) => esc(t['空間'])], ['狀態', (t) => chip(t['狀態'])], ['完成', (t) => esc(t['完成時間'])]], d.tasks) + '</section>';
+  const again = () => viewChange(view, id);
+  if ($('#cApprove')) $('#cApprove').onclick = async () => { if (await act($('#cApprove'), 'change.approve', { id }, '已核可')) again(); };
+  if ($('#cReject')) $('#cReject').onclick = async () => {
+    const v = await reasonDlg('換卡退件', '原因（會寄給申請人；舊卡維持停用）', '退件');
+    if (v && await act(null, 'change.reject', { id, reason: v.reason }, '已退件')) again();
+  };
+  if ($('#crForm')) $('#crForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    if (await act($('#crBtn'), 'change.readCard', { id, card: fd.get('card'), identityChecked: !!fd.get('identityChecked') }, '已讀入，已通知錄卡人員')) again();
+  });
+  if ($('#cCancel')) $('#cCancel').onclick = async () => {
+    const v = await reasonDlg('取消換卡單', '原因', '取消');
+    if (v && await act(null, 'change.cancel', { id, reason: v.reason }, '已取消')) again();
+  };
+  bindTaskButtons(view, again);
+}
+
+async function viewOverview(view, code) {
+  const d = await api('overview', { space: code });
+  const cols = ['座位', '姓名', '學號', '狀態', '卡號', '核准起始日', '核准結束日', '借用物品', '指導教授', '身分', 'Email', '手機', '單號'];
+  view.innerHTML = '<h1>' + esc(d.space.name) + ' 使用中名單</h1><p class="row">名額 ' + d.rows.length + '／' + d.capacity + '　空座位：' + esc(d.freeSeats.join('、') || '無') +
+    '<button type="button" id="csvBtn" class="small">匯出 CSV</button></p>' +
+    table(cols.map((c) => [c, c === '單號' ? regLink : c === '狀態' ? (r) => chip(r[c]) : (r) => esc(r[c])]), d.rows, '目前沒有人');
+  $('#csvBtn').onclick = () => {
+    const q = (v) => '"' + String(v || '').replace(/"/g, '""') + '"';
+    const csv = '﻿' + [cols.map(q).join(',')].concat(d.rows.map((r) => cols.map((c) => q(r[c])).join(','))).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = d.space.code + '_使用中名單_' + new Date().toISOString().slice(0, 10) + '.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  };
+}
+
+// ---------- 設定 ----------
+
+const SPACE_FORM = [
+  ['空間代碼', '英數字，建立後不能改'], ['名稱', ''], ['英文名稱', ''], ['開放申請', 'select'], ['人數上限', 'number'], ['座位編號', '例 1-24，或 A1-A10, B1'],
+  ['最長使用月數', '空白＝系統預設'], ['到期提醒天數', '空白＝系統預設'], ['簽核欄位', '簽名表上的簽名欄，依序用頓號分隔'],
+  ['聯絡信箱', '學校信箱'], ['聯絡電話', ''], ['核可人', 'Email，第一位是主要，其餘是代理人'], ['門禁管理人', 'Email，可多位'], ['錄卡人員', 'Email，可多位'], ['物品登記人', 'Email，可多位'],
+  ['使用規範', 'textarea'], ['使用規範英文', 'textarea'], ['報到說明', 'textarea：核可信裡告訴學生去哪裡讀卡'], ['報到說明英文', 'textarea'],
+  ['開通說明', 'textarea：開通信裡告訴學生借椅子、Locker 的方式'], ['開通說明英文', 'textarea'], ['排序', 'number'],
+];
+
+async function viewSpaces(view) {
+  const d = await api('space.list');
+  view.innerHTML = '<h1>空間設定</h1><p class="muted">系統預設：最長 ' + d.defaults.maxMonths + ' 個月、到期前 ' + d.defaults.remindDays + ' 天提醒。</p>' +
+    table([['代碼', (s) => isAdmin() ? '<a href="#/space/' + esc(s['空間代碼']) + '">' + esc(s['空間代碼']) + '</a>' : esc(s['空間代碼'])], ['名稱', (s) => esc(s['名稱'])],
+      ['開放', (s) => s['開放申請'] === '是' ? chip('使用中').replace('使用中', '開放') : '不開放'], ['人數上限', (s) => esc(s['人數上限'])], ['座位', (s) => esc(s['座位編號'])],
+      ['核可人', (s) => esc(s['核可人'])], ['門禁管理人', (s) => esc(s['門禁管理人'])], ['錄卡人員', (s) => esc(s['錄卡人員'])], ['物品登記人', (s) => esc(s['物品登記人'])]], d.rows) +
+    (isAdmin() ? '<p><a class="btn" href="#/space/">新增空間</a></p>' : '');
+}
+
+async function viewSpaceEdit(view, code) {
+  if (!isAdmin()) { view.innerHTML = '<p class="notice warn">只有 Admin 可以改空間設定。</p>'; return; }
+  const d = await api('space.list');
+  const isNew = !code;
+  const s = isNew ? { '開放申請': '否', '人數上限': '10', '簽核欄位': DEFAULT_SIGNERS } : d.rows.find((x) => x['空間代碼'] === code);
+  if (!s) throw new Error('找不到空間 ' + code);
+  view.innerHTML = '<p><a href="#/spaces">← 空間設定</a></p><h1>' + (isNew ? '新增空間' : esc(code)) + '</h1><form id="spForm" class="card"><div class="fields">' +
+    SPACE_FORM.map(([f, hint]) => {
+      const id = 'sp-' + f;
+      const v = s[f] || '';
+      let input;
+      if (hint === 'select') input = '<select id="' + id + '" name="' + f + '"><option' + (v === '是' ? ' selected' : '') + '>是</option><option' + (v !== '是' ? ' selected' : '') + '>否</option></select>';
+      else if (hint.indexOf('textarea') === 0) input = '<textarea id="' + id + '" name="' + f + '" rows="5">' + esc(v) + '</textarea>';
+      else input = '<input id="' + id + '" name="' + f + '" value="' + esc(v) + '"' + (hint === 'number' ? ' inputmode="numeric"' : '') + (f === '空間代碼' && !isNew ? ' readonly' : '') + (f === '空間代碼' || f === '名稱' ? ' required' : '') + '>';
+      const h = hint.replace(/^textarea：?/, '').replace(/^(select|number)$/, '');
+      return '<div class="field"><label for="' + id + '">' + esc(f) + '</label>' + (h ? '<span class="hint">' + esc(h) + '</span>' : '') + input + '</div>';
+    }).join('') + '</div><div class="row end"><button class="primary" id="spBtn">儲存</button></div></form>';
+  $('#spForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await act($('#spBtn'), 'space.save', { isNew, space: Object.fromEntries(new FormData(e.target)) }, '已儲存');
+    if (!res) return;
+    if (res.warnings && res.warnings.length) toast(res.warnings.join('；'), true);
+    location.hash = '#/spaces';
+  });
+}
+
+async function viewSettings(view) {
+  const d = await api('settings.get');
+  const lines = (rows, a, b) => rows.map((r) => r[a] + ' | ' + r[b] + (r['狀態'] === '停用' ? ' | 停用' : '')).join('\n');
+  view.innerHTML = '<h1>系統設定</h1><form id="stForm" class="card"><h2>預設值</h2><div class="fields">' +
+    d.settings.map((r, i) => '<div class="field"><label for="st' + i + '">' + esc(r['鍵']) + '</label><span class="hint">' + esc(r['說明']) + '</span><input id="st' + i + '" data-key="' + esc(r['鍵']) + '" value="' + esc(r['值']) + '"></div>').join('') +
+    '</div><h2>指導教授</h2><p class="hint muted">一行一位：中文 | 英文；最後加「| 停用」就不出現在申請表。順序就是選單順序。</p><label for="stAdv" class="visually-hidden">指導教授</label><textarea id="stAdv" rows="10">' + esc(lines(d.advisors, '中文', '英文')) + '</textarea>' +
+    '<h2>物品類別</h2><p class="hint muted">一行一類：代碼 | 名稱（代碼用英文大寫，例 LOCKER）。</p><label for="stCat" class="visually-hidden">物品類別</label><textarea id="stCat" rows="7">' + esc(lines(d.categories, '代碼', '名稱')) + '</textarea>' +
+    '<div class="row end" style="margin-top:12px"><button class="primary" id="stBtn">儲存</button></div></form>';
+  const parse = (text, a, b) => text.split('\n').map((l) => l.split('|').map((x) => x.trim())).filter((p) => p[0]).map((p) => ({ [a]: p[0], [b]: p[1] || p[0], '狀態': p[2] === '停用' ? '停用' : '啟用' }));
+  $('#stForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const settings = {};
+    $$('[data-key]').forEach((i) => { settings[i.dataset.key] = i.value; });
+    if (await act($('#stBtn'), 'settings.save', { settings, advisors: parse($('#stAdv').value, '中文', '英文'), categories: parse($('#stCat').value, '代碼', '名稱') }, '已儲存')) {
+      state.init = null;
+    }
+  });
+}
+
+async function viewAdmins(view) {
+  const d = await api('admin.list');
+  view.innerHTML = '<h1>帳號</h1><p class="muted small">Super：系統管理；Admin：系秘等管理者（可核可、改設定）；Staff：門禁管理人、工讀生（只能做被指定的空間工作＋查詢）。各空間做什麼工作在「空間設定」指定。</p>' +
+    table([['Email', (r) => esc(r['Email'])], ['姓名', (r) => esc(r['姓名'])], ['等級', (r) => esc(r['等級'])], ['狀態', (r) => esc(r['狀態'])], ['負責工作', (r) => esc(r['負責工作'])],
+      ['', (r) => d.levels.indexOf(r['等級']) !== -1 ? '<button type="button" class="small" data-edit="' + esc(r['Email']) + '">修改</button>' : '']], d.rows) +
+    '<p><button type="button" id="addAdmin" class="primary">新增帳號</button></p>';
+  const edit = async (row) => {
+    const r = row || { '狀態': '啟用', '等級': 'Staff' };
+    const v = await openDialog(row ? '修改帳號' : '新增帳號',
+      '<div class="field"><label for="adE">Email（Google 帳號）</label><input id="adE" name="Email" type="email" required value="' + esc(r['Email']) + '"' + (row ? ' readonly' : '') + '></div>' +
+      '<div class="field"><label for="adN">姓名</label><input id="adN" name="姓名" value="' + esc(r['姓名']) + '"></div>' +
+      '<div class="field"><label for="adL">等級</label><select id="adL" name="等級">' + d.levels.map((l) => '<option' + (l === r['等級'] ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label for="adS">狀態</label><select id="adS" name="狀態"><option' + (r['狀態'] === '啟用' ? ' selected' : '') + '>啟用</option><option' + (r['狀態'] === '停用' ? ' selected' : '') + '>停用</option></select></div>', '儲存');
+    if (v && await act(null, 'admin.save', v, '已儲存')) viewAdmins(view);
+  };
+  $('#addAdmin').onclick = () => edit(null);
+  view.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => edit(d.rows.find((x) => x['Email'] === b.dataset.edit)); });
+}
+
+async function viewMigrate(view) {
+  view.innerHTML = '<h1>舊表複製</h1><div class="notice"><p>從舊「門禁設定」試算表<strong>只讀、只複製</strong>目前已發卡的人：座位欄是這個空間座位清單裡的編號，而且該列沒有任何刪除線。舊表不會被修改。</p>' +
+    '<p class="small">第一次使用前，請在 Apps Script 編輯器執行 <code>setLegacySheetId(\'舊表 ID\')</code>。分頁名稱要和空間代碼相同（例 Lab0306）。</p></div>' +
+    '<div class="card row"><label for="mgSpace">空間</label><input id="mgSpace" value="Lab0306" style="width:10em"><button class="primary" id="mgPre">預覽</button></div><div id="mgOut"></div>';
+  $('#mgPre').onclick = async () => {
+    const space = $('#mgSpace').value.trim();
+    const d = await act($('#mgPre'), 'migrate.preview', { space });
+    if (!d) return;
+    $('#mgOut').innerHTML = '<div class="card"><p>要複製 <strong>' + d.include + '</strong> 人' + (d.already ? '，已複製過 ' + d.already + ' 人（會跳過）' : '') + '。請逐筆核對後再按「複製」。</p>' +
+      table([['舊表列', (x) => esc(x.row)], ['結果', (x) => x.copiedAs ? '已複製 ' + esc(x.copiedAs) : x.include ? chip('使用中').replace('使用中', '要複製') : '<span class="chip">略過</span> ' + esc(x.reason)],
+        ['座位', (x) => esc(x.data['座位'])], ['學號', (x) => esc(x.data['學號'])], ['姓名', (x) => esc(x.data['姓名'])], ['卡號', (x) => '<span class="mono">' + esc(x.data['卡號']) + '</span>'],
+        ['物品', (x) => esc(x.items.map((i) => i['類別'] + ' ' + i['編號']).join('、'))], ['提醒', (x) => esc(x.warnings.join('；'))]],
+        d.rows.map((x) => Object.assign({ _cls: x.include ? '' : 'done' }, x))) +
+      (d.include ? '<div class="row end" style="margin-top:12px"><button class="primary" id="mgGo">複製 ' + d.include + ' 人</button></div>' : '') + '</div>';
+    if ($('#mgGo')) $('#mgGo').onclick = async () => {
+      if (!await confirmDlg('確定複製？', '會新增 ' + d.include + ' 張使用中的登記單（M 開頭）與借用物品。舊表不會被修改。', '複製')) return;
+      const r = await act($('#mgGo'), 'migrate.commit', { space }, null);
+      if (r) { toast('已複製 ' + r.created + ' 人、' + r.items + ' 件物品。請到登記單補結束日。'); $('#mgPre').click(); }
+    };
+  };
+}
+
+async function viewLog(view) {
+  view.innerHTML = '<h1>LOG</h1><form id="lgForm" class="row card"><label for="lgQ" class="visually-hidden">搜尋</label><input id="lgQ" placeholder="單號、動作、Email" style="flex:1"><button class="primary">搜尋</button></form><div id="lgOut"></div>';
+  const run = async () => {
+    const d = await api('log.list', { q: $('#lgQ').value.trim() });
+    $('#lgOut').innerHTML = table([['時間', (r) => esc(r['時間'])], ['操作者', (r) => esc(r['操作者Email'] || r['操作者姓名'])], ['動作', (r) => esc(r['動作'])],
+      ['對象', (r) => esc(r['對象類型'] + ' ' + r['對象鍵'])], ['改後', (r) => '<span class="small">' + esc(String(r['改後']).slice(0, 200)) + '</span>'], ['原因', (r) => esc(r['原因'])], ['來源', (r) => esc(r['來源'])]], d.rows);
+  };
+  $('#lgForm').addEventListener('submit', (e) => { e.preventDefault(); run(); });
+  run();
+}
+
+// ---------- 啟動 ----------
+
+(async function start() {
+  try {
+    state.config = await (await fetch('config.json', { cache: 'no-store' })).json();
+  } catch (e) {
+    $('#view').innerHTML = '<p class="notice bad">讀不到設定檔 config.json</p>';
+    return;
+  }
+  state.token = load(TOKEN_KEY);
+  initGoogle();
+  await refreshMe();
+  window.addEventListener('hashchange', render);
+  render();
+})();
