@@ -1,0 +1,25 @@
+# 學校資料永遠不進這個 repo（名單、掃描檔、匯出檔都放在 Google 帳號）
+*.pdf
+*.xlsx
+*.xls
+*.csv
+*.docx
+*.jpg
+*.jpeg
+*.png
+*.heic
+
+# clasp 登入憑證（只在各自電腦的家目錄，保險起見）
+.clasprc.json
+
+# 系統檔
+.DS_Store
+._*
+node_modules/
+_site/
+
+# deploy.sh 從 shared/ 複製進來的檔案
+gas/shared_*.js
+
+# 例外：校徽（取自 cgu-coic-asset，公開圖案，不是資料）
+!web/cgu-logo.png
