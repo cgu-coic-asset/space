@@ -25,4 +25,4 @@ node --test shared/*.test.js tools/*.test.js   # 全部測試
 node tools/dev-server.js --demo                # 開 http://localhost:8787/，右上角輸入 Email 登入
 ```
 
-dev-server 預先建好的帳號：`ericckfeng@gmail.com`（Super）、`sec@cgu.edu.tw`（Admin／核可人）、`gate@cgu.edu.tw`（門禁管理人）、`worker@gmail.com`（錄卡人員）、`office@cgu.edu.tw`（物品登記人）。系統寄出的信看 `http://localhost:8787/__mails`。資料只在記憶體，關掉就沒了。
+dev-server 預先建好的帳號：`super@example.edu`（Super）、`sec@example.edu`（Admin／核可人）、`gate@example.edu`（門禁管理人）、`worker@example.edu`（錄卡人員）、`office@example.edu`（物品登記人）。系統寄出的信看 `http://localhost:8787/__mails`。資料只在記憶體，關掉就沒了。

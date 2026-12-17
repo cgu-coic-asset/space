@@ -192,7 +192,7 @@ function renderWho() {
     };
   } else if (state.config.dev) {
     box.innerHTML = '<label class="visually-hidden" for="devEmail">開發登入 Email</label><input id="devEmail" type="email" placeholder="開發登入 Email" list="devEmails">' +
-      '<datalist id="devEmails"><option>ericckfeng@gmail.com</option><option>sec@cgu.edu.tw</option><option>gate@cgu.edu.tw</option><option>worker@gmail.com</option><option>office@cgu.edu.tw</option></datalist>' +
+      '<datalist id="devEmails"><option>super@example.edu</option><option>sec@example.edu</option><option>gate@example.edu</option><option>worker@example.edu</option><option>office@example.edu</option></datalist>' +
       '<button type="button" id="devLogin">登入</button>';
     $('#devLogin').onclick = () => onCredential({ credential: 'dev:' + $('#devEmail').value.trim() });
   } else {
