@@ -757,7 +757,7 @@ test('管理者說明只給登入的管理者', () => {
   err(sim.call('manual.get', {}), /登入/);
   err(sim.call('manual.get', {}, 'stranger@example.edu'), /權限/);
   const fs = require('fs');
-  const has = fs.existsSync(require('path').join(__dirname, '..', 'gas', 'Manual.html'));
+  const has = fs.existsSync(require('path').join(__dirname, '..', 'gas', 'StaffManual.html'));
   const r = sim.call('manual.get', {}, WORKER);
   if (has) assert.ok(r.ok && r.data.html.includes('管理者使用說明'));
   else assert.match(r.error.message, /還沒放上來/);

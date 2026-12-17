@@ -9,7 +9,7 @@ DEPLOYMENT_ID=${DEPLOYMENT_ID:-AKfycbwMOGqLve-JeRNlwpYx7ZnlcVpLmT7qAs_Ouv2XfmmYd
 # 1. 規則單元測試＋模擬器上的完整流程測試
 node --test shared/*.test.js tools/*.test.js
 
-# 2. 組管理者說明（本機 manual/ → gas/Manual.html，不進 git）
+# 2. 組管理者說明（本機 manual/ → gas/StaffManual.html，不進 git）
 node tools/build-manual.js
 
 # 3. 把 shared/ 複製進 gas/（檔名加 shared_ 前綴，不進 git）

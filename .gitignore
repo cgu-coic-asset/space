@@ -29,6 +29,6 @@ gas/shared_*.js
 !web/guide/img/*.pdf
 
 # 管理者說明：原稿與截圖只在本機（每日備份會備到）與 Apps Script，不進公開 repo。
-# tools/build-manual.js 把 manual/ 組成 gas/Manual.html（圖片內嵌），deploy.sh 推到 Apps Script，登入的管理者才拿得到。
+# tools/build-manual.js 把 manual/ 組成 gas/StaffManual.html（圖片內嵌），deploy.sh 推到 Apps Script，登入的管理者才拿得到。
 manual/
-gas/Manual.html
+gas/StaffManual.html
