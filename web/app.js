@@ -529,8 +529,15 @@ async function printForm(reg, space) {
     row('簽名表繳交期限', 'Form due', reg['簽名表期限']) + '</table>' +
     '<div class="terms"><strong>使用規範 Terms of Use</strong>\n' + esc(space ? space.terms : '') + '\n' + esc(space ? space.termsEn : '') +
     (space && (space.contactEmail || space.contactPhone) ? '\n聯絡 Contact：' + esc([space.contactEmail, space.contactPhone].filter(Boolean).join('　')) : '') + '</div>' +
-    '<div class="signs">' + signers.map((s) => '<div>' + esc(s) + '<br>簽名 Signature／日期 Date</div>').join('') + '</div>' +
+    '<div class="signs" style="grid-template-columns:repeat(' + signers.length + ',minmax(0,1fr))">' + signers.map((s) => '<div>' + esc(s) + '<br>簽名 Signature／日期 Date</div>').join('') + '</div>' +
     '<div class="office">系辦收件 Received by department office：收件人 ＿＿＿＿＿＿　日期 ＿＿＿＿＿＿</div>';
+  // A4 扣掉上下邊界 12mm 後可印 273mm；留一點餘裕，超過就整張等比縮小，保證一頁
+  const sheet = $('#printSheet');
+  sheet.style.zoom = '';
+  sheet.classList.add('measuring');
+  const mm = sheet.getBoundingClientRect().height * 25.4 / 96;
+  sheet.classList.remove('measuring');
+  if (mm > 266) sheet.style.zoom = String(Math.floor(266 / mm * 100) / 100);
   document.body.classList.add('printing');
   const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
   window.addEventListener('afterprint', done);
