@@ -4,7 +4,7 @@
  * 前端一律用 POST，內容為 JSON：{ action, idToken?, payload? }。
  */
 
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.2.0';
 
 function doGet() {
   return json_({ ok: true, app: '空間門禁申請系統', version: APP_VERSION, time: new Date().toISOString() });
