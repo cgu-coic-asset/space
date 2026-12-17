@@ -7,7 +7,7 @@
 if (typeof module !== 'undefined' && typeof normalizeStudentId === 'undefined') {
   var reg_ = require('./reg.js');
   var normalizeStudentId = reg_.normalizeStudentId;
-  var phoneDigits = reg_.phoneDigits;
+  var contactMatches = reg_.contactMatches;
   var REG_ACTIVE = reg_.REG_ACTIVE;
   var task_ = require('./task.js');
   var TASK_ADD = task_.TASK_ADD;
@@ -47,7 +47,7 @@ function openChangeFor(changes, studentId) {
 }
 
 /**
- * 檢查換卡申請。payload：{ 學號, 手機, 原因, 說明 }。byStaff：管理者代填時不核對手機。
+ * 檢查換卡申請。payload：{ 學號, 聯絡（手機或 Email）, 原因, 說明 }；舊版欄位「手機」也接受。byStaff：管理者代填時不核對。
  * 回傳 { ok, errors, regs（要換卡的登記單）, data }。
  */
 function validateChangeRequest(payload, regs, changes, byStaff) {
@@ -61,10 +61,10 @@ function validateChangeRequest(payload, regs, changes, byStaff) {
   if (note.length > 300) errors.push('說明最多 300 字');
   let list = changeableRegs(regs, sid);
   if (!byStaff) {
-    const phone = phoneDigits(p['手機']);
-    list = list.filter(function (r) { return phone && phoneDigits(r['手機']) === phone; });
+    const contact = p['聯絡'] || p['手機'];
+    list = list.filter(function (r) { return contactMatches(r, contact); });
   }
-  if (sid && !list.length) errors.push('找不到這個學號（與手機）的使用中登記；延期或換空間請改填新申請');
+  if (sid && !list.length) errors.push('找不到這個學號（與手機或 Email）的使用中登記；延期或換空間請改填新申請 / No active registration found for this student ID and mobile/email');
   if (sid && openChangeFor(changes, sid)) errors.push('這個學號已有處理中的換卡單（' + openChangeFor(changes, sid)['單號'] + '）');
   const first = list[0] || {};
   return {

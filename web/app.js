@@ -311,8 +311,8 @@ async function viewApply(view, code) {
       { required: 1, hint: L('例 M1149028（不是卡片內碼）', 'e.g. M1149028 (not the card number)'), error: L('學號只能是英文字母與數字。', 'Use letters and digits only.') }) +
     field('a-dept', L('系所', 'Department'), '<input ' + inputAttrs('a-dept', '系所', { error: 1 }) + ' required maxlength="60">',
       { required: 1, error: L('請填系所。', 'Please enter your department.') }) +
-    field('a-phone', L('手機', 'Mobile'), '<input ' + inputAttrs('a-phone', '手機', { error: 1, hint: 1 }) + ' type="tel" required maxlength="20" pattern="[0-9\\+\\-\\s\\(\\)]{8,20}" autocomplete="tel">',
-      { required: 1, hint: L('查詢與換卡時核對', 'Used to look up your application'), error: L('請填正確的手機號碼。', 'Please enter a valid mobile number.') }) +
+    field('a-phone', L('手機（選填）', 'Mobile (optional)'), '<input ' + inputAttrs('a-phone', '手機', { error: 1, hint: 1 }) + ' type="tel" maxlength="20" pattern="[0-9\\+\\-\\s\\(\\)]{8,20}" autocomplete="tel">',
+      { hint: L('沒有手機可以不填，查詢與換卡改用 Email 核對', 'Leave blank if you have no mobile; your email will be used to look up your application'), error: L('手機號碼格式不對。', 'Please enter a valid mobile number.') }) +
     field('a-email', 'Email', '<input ' + inputAttrs('a-email', 'Email', { error: 1, hint: 1 }) + ' type="email" required maxlength="100" autocomplete="email">',
       { required: 1, hint: L('通知都寄到這裡，建議用學校信箱', 'All notices go here; school email recommended'), error: L('Email 格式不對，例 you@cgu.edu.tw。', 'Enter an email like you@cgu.edu.tw.') }) +
     field('a-adv', L('指導教授', 'Advisor'), sel('a-adv', '指導教授', init.advisors.map((a) => ({ v: a.zh, t: state.lang === 'en' ? (a.en || a.zh) : a.zh }))),
@@ -369,7 +369,8 @@ function renderApplied(view, reg, space, fresh) {
     '<dl class="kv"><dt>' + L('單號', 'No.') + '</dt><dd class="mono"><strong>' + esc(reg['單號']) + '</strong></dd>' +
     '<dt>' + L('狀態', 'Status') + '</dt><dd><span class="chip ' + (STATE_CHIP[reg['狀態']] || '') + '">' + esc(statusText) + '</span></dd>' +
     '<dt>' + L('空間', 'Space') + '</dt><dd>' + esc(space ? (en ? space.nameEn || space.name : space.name) : reg['空間']) + '</dd>' +
-    '<dt>' + L('姓名', 'Name') + '</dt><dd>' + esc(reg['姓名']) + '（' + esc(reg['學號']) + '）</dd>' +
+    '<dt>' + L('姓名', 'Name') + '</dt><dd>' + esc(reg['姓名']) + '</dd>' +
+    '<dt>' + L('學號', 'Student ID') + '</dt><dd class="mono">' + esc(reg['學號']) + '</dd>' +
     (reg['核准起始日'] ? '<dt>' + L('使用期間', 'Period') + '</dt><dd>' + esc(reg['核准起始日']) + ' ～ ' + esc(reg['核准結束日'] || '') + '</dd>' : '') +
     (reg['座位'] ? '<dt>' + L('座位', 'Seat') + '</dt><dd>' + esc(reg['座位']) + '</dd>' : '') +
     (reg['未核可原因'] ? '<dt>' + L('原因', 'Reason') + '</dt><dd>' + esc(reg['未核可原因']) + '</dd>' : '') +
@@ -392,13 +393,27 @@ async function viewLookup(view) {
     '<form id="lkForm" class="card"><div class="fields">' +
     field('lk-id', L('單號', 'Application No.'), '<input ' + inputAttrs('lk-id', 'id', { error: 1, hint: 1 }) + ' required autocapitalize="characters" maxlength="20">',
       { required: 1, hint: L('S 開頭是申請、C 開頭是換卡', 'S… for applications, C… for card replacement'), error: L('請填單號。', 'Please enter the No.') }) +
-    field('lk-phone', L('手機', 'Mobile'), '<input ' + inputAttrs('lk-phone', 'phone', { error: 1 }) + ' type="tel" required autocomplete="tel">',
-      { required: 1, error: L('請填手機。', 'Please enter your mobile number.') }) +
-    '</div><div class="row end"><button class="primary" id="lkBtn">' + L('查詢', 'Look up') + '</button></div></form><div id="lkOut"></div>';
+    field('lk-contact', L('手機或 Email', 'Mobile or email'), '<input ' + inputAttrs('lk-contact', 'contact', { error: 1, hint: 1 }) + ' required autocomplete="email">',
+      { required: 1, hint: L('填申請時登記的手機或 Email 其中一個', 'Either the mobile number or the email on your application'), error: L('請填手機或 Email。', 'Please enter your mobile number or email.') }) +
+    '</div><div class="row end"><button class="primary" id="lkBtn">' + L('查詢', 'Look up') + '</button></div></form><div id="lkOut"></div>' +
+    '<details class="card"><summary>' + L('忘記單號？', 'Forgot your application No.?') + '</summary>' +
+    '<p class="small muted">' + L('輸入學號與申請時登記的 Email，系統會把您的單號寄到那個 Email。', 'Enter your student ID and the email on your application. We will email your application numbers to that address.') + '</p>' +
+    '<form id="rsForm"><div class="fields">' +
+    field('rs-sid', L('學號', 'Student ID'), '<input ' + inputAttrs('rs-sid', '學號', { error: 1 }) + ' required maxlength="20" autocapitalize="characters">', { required: 1, error: L('請填學號。', 'Please enter your student ID.') }) +
+    field('rs-email', 'Email', '<input ' + inputAttrs('rs-email', 'Email', { error: 1 }) + ' type="email" required autocomplete="email">', { required: 1, error: L('請填 Email。', 'Please enter your email.') }) +
+    '</div><div class="row end"><button class="primary" id="rsBtn">' + L('寄給我', 'Email me') + '</button></div></form><div id="rsOut"></div></details>';
+  const rsShown = Date.now();
+  $('#rsForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target));
+    const ok = await act($('#rsBtn'), 'lookup.resend', { '學號': fd['學號'], Email: fd.Email, _meta: { elapsed: Math.round((Date.now() - rsShown) / 1000) } });
+    if (ok) $('#rsOut').innerHTML = '<p class="notice">' + L('如果學號與 Email 和申請資料相符，單號已寄到這個 Email，請收信（也看看垃圾郵件匣）。',
+      'If the student ID and email match an application, your application numbers have been sent to that email. Please check your inbox (and spam folder).') + '</p>';
+  });
   $('#lkForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
-    const data = await act($('#lkBtn'), 'lookup', { id: fd.id, phone: fd.phone });
+    const data = await act($('#lkBtn'), 'lookup', { id: fd.id, contact: fd.contact });
     if (!data) return;
     if (data.kind === 'change') {
       const c = data.change;
@@ -422,8 +437,8 @@ async function viewChangeApply(view) {
     '<form id="chForm" class="card"><div class="fields">' +
     field('ch-sid', L('學號', 'Student ID'), '<input ' + inputAttrs('ch-sid', '學號', { error: 1 }) + ' required maxlength="20" autocapitalize="characters">',
       { required: 1, error: L('請填學號。', 'Please enter your student ID.') }) +
-    field('ch-phone', L('手機', 'Mobile'), '<input ' + inputAttrs('ch-phone', '手機', { error: 1, hint: 1 }) + ' type="tel" required autocomplete="tel">',
-      { required: 1, hint: L('申請時填的手機', 'The mobile number on your application'), error: L('請填手機。', 'Please enter your mobile number.') }) +
+    field('ch-contact', L('手機或 Email', 'Mobile or email'), '<input ' + inputAttrs('ch-contact', '聯絡', { error: 1, hint: 1 }) + ' required autocomplete="email">',
+      { required: 1, hint: L('申請時登記的手機或 Email 其中一個', 'Either the mobile number or the email on your application'), error: L('請填手機或 Email。', 'Please enter your mobile number or email.') }) +
     field('ch-reason', L('原因', 'Reason'), '<select ' + inputAttrs('ch-reason', '原因', { error: 1 }) + ' required><option value="">' + L('請選擇', 'Select') + '</option>' +
       init.reasons.map((r) => '<option>' + esc(r) + '</option>').join('') + '</select>', { required: 1, error: L('請選原因。', 'Please select a reason.') }) +
     '</div>' + field('ch-note', L('說明', 'Note'), '<textarea ' + inputAttrs('ch-note', '說明') + ' maxlength="300"></textarea>') +
@@ -496,7 +511,10 @@ function table(cols, rows, empty) {
 }
 const regLink = (r) => '<a class="mono" href="#/reg/' + esc(r['單號']) + '">' + esc(r['單號']) + '</a>';
 const changeLink = (c) => '<a class="mono" href="#/change/' + esc(c['單號']) + '">' + esc(c['單號']) + '</a>';
-const who = (r) => esc(r['姓名']) + ' <span class="muted small">' + esc(r['學號']) + '</span>';
+/** 清單用（非表格）：姓名｜學號，分隔清楚。表格一律分成「姓名」「學號」兩欄。 */
+const who = (r) => esc(r['姓名']) + '<span class="muted">｜</span><span class="mono small">' + esc(r['學號']) + '</span>';
+const nameCol = ['姓名', (r) => esc(r['姓名'])];
+const sidCol = ['學號', (r) => '<span class="mono">' + esc(r['學號']) + '</span>'];
 
 async function viewDashboard(view) {
   const d = await api('dashboard');
@@ -570,7 +588,7 @@ async function viewRegs(view) {
     '<label for="fState">狀態</label><select id="fState" style="width:auto"><option value="">全部</option>' + STATE_FILTERS.map((s) => '<option>' + s + '</option>').join('') + '</select></div><div id="rOut"></div>';
   const run = async () => {
     const d = await api('reg.list', { space: $('#fSpace').value, states: $('#fState').value ? [$('#fState').value] : [] });
-    $('#rOut').innerHTML = table([['單號', regLink], ['空間', (r) => esc(r['空間'])], ['狀態', (r) => chip(r['狀態'])], ['姓名', who], ['指導教授', (r) => esc(r['指導教授'])],
+    $('#rOut').innerHTML = table([['單號', regLink], ['空間', (r) => esc(r['空間'])], ['狀態', (r) => chip(r['狀態'])], nameCol, sidCol, ['指導教授', (r) => esc(r['指導教授'])],
       ['座位', (r) => esc(r['座位'])], ['申請時間', (r) => esc(String(r['申請時間']).slice(0, 10))], ['結束日', (r) => esc(r['核准結束日'] || r['預計結束日'])]], d.rows);
   };
   $('#fSpace').onchange = run; $('#fState').onchange = run;
@@ -743,7 +761,7 @@ function taskCard(t) {
   const del = t['類型'] === '刪除卡號';
   return '<div class="card task" style="border-color:' + (del ? 'var(--bad)' : 'var(--line)') + '">' +
     '<div>' + chip(t['類型']) + '<div class="small muted">' + esc(t['空間']) + '</div></div>' +
-    '<div><div class="cardno mono">' + esc(t['卡號']) + '</div><div>' + who(t) + (t['座位'] ? '　座位 ' + esc(t['座位']) : '') + '</div>' +
+    '<div><div class="cardno mono">' + esc(t['卡號']) + '</div><div>姓名 ' + esc(t['姓名']) + '　學號 <span class="mono">' + esc(t['學號']) + '</span>' + (t['座位'] ? '　座位 ' + esc(t['座位']) : '') + '</div>' +
     '<div class="small muted">' + esc(t['備註']) + '　來源 <a href="#/' + (String(t['來源單號']).charAt(0) === 'C' ? 'change/' : 'reg/') + esc(t['來源單號']) + '">' + esc(t['來源單號']) + '</a>　建立 ' + esc(String(t['建立時間']).slice(0, 16)) + '</div></div>' +
     (t['狀態'] === '待處理' ? '<button type="button" class="primary" data-done="' + esc(t['工作編號']) + '" data-desc="' + esc(t['類型'] + ' ' + t['卡號'] + '（' + t['姓名'] + '）') + '">已在卡機完成</button>'
       : '<div>' + chip(t['狀態']) + '<div class="small muted">' + esc(t['完成時間']) + '</div></div>') + '</div>';
@@ -771,7 +789,7 @@ ROUTES.unshift([/^#\/tasks\?all$/, viewTasks, true]);
 
 async function viewChanges(view) {
   const d = await api('change.list', {});
-  view.innerHTML = '<h1>換卡單</h1>' + table([['單號', changeLink], ['狀態', (c) => chip(c['狀態'])], ['姓名', who], ['原因', (c) => esc(c['原因'])],
+  view.innerHTML = '<h1>換卡單</h1>' + table([['單號', changeLink], ['狀態', (c) => chip(c['狀態'])], nameCol, sidCol, ['原因', (c) => esc(c['原因'])],
     ['舊卡→新卡', (c) => '<span class="mono">' + esc(c['舊卡號']) + ' → ' + esc(c['新卡號']) + '</span>'], ['申請時間', (c) => esc(c['申請時間'])]], d.rows);
 }
 
@@ -791,7 +809,7 @@ async function viewChange(view, id) {
   if (pending.length) actions += '<section class="card"><h2>卡機工作</h2>' + pending.map(taskCard).join('') + '</section>';
   if (can.cancel && ['已完成', '未核可', '已取消'].indexOf(c['狀態']) === -1) actions += '<p><button class="danger small" id="cCancel">取消這張換卡單（Admin）</button></p>';
   view.innerHTML = '<p><a href="#/changes">← 換卡單</a></p><h1>' + esc(c['單號']) + ' ' + chip(c['狀態']) + '</h1>' + actions +
-    '<section class="card"><dl class="kv"><dt>姓名</dt><dd>' + who(c) + '</dd><dt>原因</dt><dd>' + esc(c['原因']) + (c['說明'] ? '：' + esc(c['說明']) : '') + '</dd>' +
+    '<section class="card"><dl class="kv"><dt>姓名</dt><dd>' + esc(c['姓名']) + '</dd><dt>學號</dt><dd class="mono">' + esc(c['學號']) + '</dd><dt>原因</dt><dd>' + esc(c['原因']) + (c['說明'] ? '：' + esc(c['說明']) : '') + '</dd>' +
     '<dt>舊卡</dt><dd class="mono">' + esc(c['舊卡號']) + '</dd><dt>新卡</dt><dd class="mono">' + esc(c['新卡號']) + '</dd>' +
     '<dt>申請</dt><dd>' + esc(c['申請時間']) + ' ' + esc(c['申請來源']) + '</dd><dt>核可</dt><dd>' + esc(c['核可時間']) + ' ' + esc(c['核可經手']) + '</dd>' +
     (c['未核可原因'] ? '<dt>未核可原因</dt><dd>' + esc(c['未核可原因']) + '</dd>' : '') + '</dl></section>' +

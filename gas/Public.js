@@ -33,7 +33,9 @@ function regApply_(payload, actor) {
     const rate = rateCheck({
       global: recent.length,
       contact: recent.filter(function (r) {
-        return normalizeStudentId(r['學號']) === v.data['學號'] || phoneDigits(r['手機']) === phoneDigits(v.data['手機']);
+        return normalizeStudentId(r['學號']) === v.data['學號'] ||
+          (phoneDigits(v.data['手機']) && phoneDigits(r['手機']) === phoneDigits(v.data['手機'])) ||
+          String(r['Email']).toLowerCase() === v.data['Email'].toLowerCase();
       }).length,
     });
     if (rate) throw new AppError('BAD_REQUEST', rate);
@@ -58,15 +60,15 @@ function regApply_(payload, actor) {
   return { reg: regForApplicant(reg), space: publicInit_().spaces.find(function (s) { return s.code === space['空間代碼']; }) };
 }
 
-/** 用單號＋手機查自己的單（登記單或換卡單）。 */
+/** 用單號＋手機或 Email 查自己的單（登記單或換卡單）。payload：{ id, contact }（舊版欄位 phone 也接受）。 */
 function lookup_(payload) {
   const id = String(payload.id || '').trim().toUpperCase();
-  const phone = phoneDigits(payload.phone);
-  const notFound = new AppError('NOT_FOUND', '找不到這張單，請確認單號與手機 / Not found. Please check the application No. and mobile number.');
-  if (!id || !phone) throw notFound;
+  const contact = payload.contact || payload.phone;
+  const notFound = new AppError('NOT_FOUND', '找不到這張單，請確認單號與手機或 Email / Not found. Please check the application No. and your mobile number or email.');
+  if (!id || !contact) throw notFound;
   if (id.charAt(0) === 'C') {
     const c = findRow_(changeSheet_(), '單號', id);
-    if (!c || c['已遮蔽'] === '是' || phoneDigits(c['手機']) !== phone) throw notFound;
+    if (!c || c['已遮蔽'] === '是' || !contactMatches(c, contact)) throw notFound;
     return {
       kind: 'change',
       change: { '單號': c['單號'], '狀態': c['狀態'], '狀態英文': CHG_STATE_EN[c['狀態']] || '', '學號': c['學號'], '姓名': c['姓名'],
@@ -74,7 +76,7 @@ function lookup_(payload) {
     };
   }
   const r = findRow_(regSheet_(), '單號', id);
-  if (!r || r['已遮蔽'] === '是' || phoneDigits(r['手機']) !== phone) throw notFound;
+  if (!r || r['已遮蔽'] === '是' || !contactMatches(r, contact)) throw notFound;
   const view = regForApplicant(r);
   view['狀態英文'] = REG_STATE_EN[r['狀態']] || '';
   const sp = spacesByCode_()[r['空間']];
@@ -82,7 +84,32 @@ function lookup_(payload) {
   return { kind: 'reg', reg: view, space: publicInit_().spaces.find(function (s) { return s.code === r['空間']; }) };
 }
 
-/** 報換卡：申請人用學號＋手機；管理者代填（已登入）不核對手機。 */
+/**
+ * 忘記單號：輸入學號＋Email，把這個人的單號與狀態寄到他登記的 Email。網頁上一律回答同一句話，不透露有沒有這個人。
+ * 同一學號一小時最多寄 3 次。
+ */
+function lookupResend_(payload) {
+  const bot = botCheck(payload._meta);
+  if (bot) throw new AppError('BAD_REQUEST', bot);
+  const sid = normalizeStudentId(payload['學號']);
+  const email = String(payload.Email || '').trim();
+  const done = { sent: true };
+  if (!sid || email.indexOf('@') === -1) throw new AppError('BAD_REQUEST', '請填學號與 Email / Please enter your student ID and email.');
+  const cache = CacheService.getScriptCache();
+  const key = 'resend:' + sid;
+  const n = parseInt(cache.get(key), 10) || 0;
+  if (n >= 3) return done;
+  cache.put(key, String(n + 1), 3600);
+  const mine = function (r) { return normalizeStudentId(r['學號']) === sid && r['已遮蔽'] !== '是' && contactMatches(r, email); };
+  const regs = readRows_(regSheet_()).filter(mine);
+  const changes = readRows_(changeSheet_()).filter(mine);
+  if (!regs.length && !changes.length) return done;
+  const latest = regs.concat(changes).sort(function (a, b) { return String(b['申請時間']).localeCompare(String(a['申請時間'])); })[0];
+  sendMail_(latest['Email'], mailMyApplications(latest, regs, changes, spacesByCode_(), siteUrl_() + '#/lookup'));
+  return done;
+}
+
+/** 報換卡：申請人用學號＋手機或 Email；管理者代填（已登入）不核對。 */
 function changeApply_(payload, actor) {
   const isStaff = can(actor.role, 'manage.work');
   if (!isStaff) {

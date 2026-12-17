@@ -44,7 +44,8 @@ var APPLY_FIELDS = [
   { name: '姓名', max: 60, required: true },
   { name: '學號', max: 20, required: true },
   { name: '系所', max: 60, required: true },
-  { name: '手機', max: 20, required: true },
+  // 手機選填：沒有手機的人查詢、換卡改用 Email 核對
+  { name: '手機', max: 20, required: false },
   { name: 'Email', max: 100, required: true },
   { name: '指導教授', max: 60, required: true },
   { name: '國籍', max: 40, required: true },
@@ -97,6 +98,21 @@ function normalizeStudentId(v) {
 
 function phoneDigits(v) {
   return String(v || '').replace(/\D/g, '');
+}
+
+/**
+ * 申請人自己查詢、報換卡時的身分核對：輸入的是手機或 Email 其中一個，和單子上登記的比對。
+ * 有 @ 就當 Email（不分大小寫）；否則比手機數字。單子上沒登記的那一項永遠對不上。
+ */
+function contactMatches(rec, input) {
+  const v = String(input || '').trim();
+  if (!v) return false;
+  if (v.indexOf('@') !== -1) {
+    const mine = String(rec['Email'] || '').trim().toLowerCase();
+    return !!mine && mine === v.toLowerCase();
+  }
+  const d = phoneDigits(v);
+  return d.length >= 8 && phoneDigits(rec['手機']) === d;
 }
 
 /**
@@ -343,7 +359,7 @@ if (typeof module !== 'undefined') {
   module.exports = {
     REG_WAIT_FORM, REG_WAIT_APPROVE, REG_WAIT_READ, REG_WAIT_RECORD, REG_ACTIVE, REG_WAIT_DELETE, REG_ENDED, REG_VOID,
     REG_REJECTED, REG_STATES, REG_FINAL_STATES, REG_OCCUPY_STATES, REG_STATE_EN, IDENTITIES, APPLY_FIELDS, MASK,
-    REG_MASK_FIELDS, APPLY_LIMITS, botCheck, rateCheck, nextId, normalizeStudentId, phoneDigits, normalizeCard, machineCards, withMachineCard, isFinal,
+    REG_MASK_FIELDS, APPLY_LIMITS, botCheck, rateCheck, nextId, normalizeStudentId, phoneDigits, contactMatches, normalizeCard, machineCards, withMachineCard, isFinal,
     openRegFor, validateApplication, formDeadline, occupying, occupancy, approvalQueue, nextQueueOrder, moveInQueue, applicantQueueStatus, approveCheck, cardConflict,
     dailyPlan, maskTargets, maskedChanges, maskCard, regForApplicant,
   };

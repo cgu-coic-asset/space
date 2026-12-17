@@ -168,10 +168,10 @@ test('申請檢查：不開放的空間、重複申請、機器人', () => {
   err(apply(sim, 'M1000003', { _meta: { hp: '', elapsed: 2 } }), /再按一次/);
   // 查詢：單號＋手機
   const reg = sim.rows('DATA', '登記單')[0];
-  const found = ok(sim.call('lookup', { id: reg['單號'], phone: reg['手機'] }));
+  const found = ok(sim.call('lookup', { id: reg['單號'], contact: reg['手機'] }));
   assert.strictEqual(found.reg['狀態英文'], 'Awaiting signed form');
   assert.ok(found.space.signers.length === 3);
-  err(sim.call('lookup', { id: reg['單號'], phone: '0900000000' }), /找不到/);
+  err(sim.call('lookup', { id: reg['單號'], contact: '0900000000' }), /找不到/);
 });
 
 test('名額與座位：滿了不能核可，座位不能重複', () => {
@@ -360,7 +360,7 @@ test('候補：滿員時申請人只知道「滿員候補中」，不知道名�
   assert.ok(m.subject.includes('滿員候補'), m.subject);
   assert.ok(!/第\s*\d+\s*位/.test(m.body), '信裡不給名次');
   const reg = sim.rows('DATA', '登記單').find((r) => r['單號'] === id);
-  const found = ok(sim.call('lookup', { id, phone: reg['手機'] }));
+  const found = ok(sim.call('lookup', { id, contact: reg['手機'] }));
   assert.strictEqual(found.reg['候補'], 'full');
   assert.ok(!('排序' in found.reg), '查詢結果沒有排序');
   // 管理者收到進入候補通知（錄卡、物品登記人不收）
@@ -411,4 +411,34 @@ test('發放情況：核可、開通、名額空出都即時通知管理者；�
   // 沒有變動就不再寄
   sim.mails.length = 0;
   assert.strictEqual(JSON.parse(sim.run(`JSON.stringify(runDaily_('${sim.today}'))`)).statusReports, 0);
+});
+
+test('沒有手機：可以申請，用 Email 查詢、報換卡；忘記單號寄到登記的 Email', () => {
+  const sim = ready();
+  const id = ok(apply(sim, 'M1000001', { '手機': '' })).reg['單號'];
+  err(sim.call('lookup', { id, contact: '' }), /找不到/);
+  err(sim.call('lookup', { id, contact: 'other@cgu.edu.tw' }), /找不到/);
+  assert.strictEqual(ok(sim.call('lookup', { id, contact: 'M1000001@CGU.edu.tw' })).reg['單號'], id);
+  // 手機空白的人不會因為「手機都空白」被當成同一人而擋下
+  ok(apply(sim, 'M1000002', { '手機': '' }));
+  // 舊表複製來的人（沒手機）也能用 Email 自己報換卡
+  const H = ['Seat No', 'ID', 'Name', 'Advisor', 'CARD ID Number', 'RSVP status', 'Notes', '學生email', '國籍', '身分', '入學', '備註', '桌子', '椅子', 'Locker'];
+  sim.run(`setLegacySheetId('${sim.legacySheet('Lab0306', [H, [1, 'M1149028', '王小明', '張賢宗', 12345678, 'Accepted', '', 'M1149028@cgu.edu.tw', 'TW', '碩士', '', '', '', '', '']], [])}')`);
+  ok(sim.call('migrate.commit', { space: 'Lab0306' }, SUPER));
+  err(sim.call('change.apply', { '學號': 'M1149028', '聯絡': 'x@y.z', '原因': '遺失 Lost', _meta: { elapsed: 30 } }), /找不到/);
+  ok(sim.call('change.apply', { '學號': 'M1149028', '聯絡': 'm1149028@cgu.edu.tw', '原因': '遺失 Lost', _meta: { elapsed: 30 } }));
+  // 忘記單號
+  sim.mails.length = 0;
+  const r = ok(sim.call('lookup.resend', { '學號': 'm1000001', Email: 'm1000001@cgu.edu.tw', _meta: { elapsed: 30 } }));
+  assert.ok(r.sent);
+  const m = mailTo(sim, 'm1000001@cgu.edu.tw')[0];
+  assert.ok(m && m.body.includes(id) && m.subject.includes('單號'));
+  sim.mails.length = 0;
+  assert.ok(ok(sim.call('lookup.resend', { '學號': 'M1000001', Email: 'wrong@cgu.edu.tw', _meta: { elapsed: 30 } })).sent, '對不上也回同一句話');
+  assert.strictEqual(sim.mails.length, 0, '對不上不寄');
+  ok(sim.call('lookup.resend', { '學號': 'M1000001', Email: 'm1000001@cgu.edu.tw', _meta: { elapsed: 30 } }));
+  ok(sim.call('lookup.resend', { '學號': 'M1000001', Email: 'm1000001@cgu.edu.tw', _meta: { elapsed: 30 } }));
+  sim.mails.length = 0;
+  ok(sim.call('lookup.resend', { '學號': 'M1000001', Email: 'm1000001@cgu.edu.tw', _meta: { elapsed: 30 } }));
+  assert.strictEqual(sim.mails.length, 0, '一小時超過 3 次就不寄');
 });

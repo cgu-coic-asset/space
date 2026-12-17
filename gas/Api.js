@@ -16,6 +16,7 @@ function actions_() {
     'public.init': { perm: 'public', handler: publicInit_ },
     'reg.apply': { perm: 'public', write: true, handler: regApply_ },
     'lookup': { perm: 'public', handler: lookup_ },
+    'lookup.resend': { perm: 'public', write: true, handler: lookupResend_ },
     'change.apply': { perm: 'public', write: true, handler: changeApply_ },
     // 管理：查詢與清單
     'dashboard': { perm: 'manage.view', handler: dashboard_ },

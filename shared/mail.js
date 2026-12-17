@@ -3,6 +3,11 @@
  * 收件人由後端（gas/Notify.js）依空間負責人決定。見 docs/規格書.md 第 10 節。
  */
 
+if (typeof module !== 'undefined' && typeof REG_STATE_EN === 'undefined') {
+  var REG_STATE_EN = require('./reg.js').REG_STATE_EN;
+  var CHG_STATE_EN = require('./change.js').CHG_STATE_EN;
+}
+
 var MAIL_SENDER_NAME = '空間門禁申請系統';
 var MAIL_FOOTER = '本信由系統自動寄出，請勿直接回覆。This is an automated message; please do not reply.';
 
@@ -51,12 +56,12 @@ function mailApplied(reg, space, lookupUrl, signers) {
     reg['姓名'] + ' 您好：',
     '已收到您的「' + space['名稱'] + '」門禁申請，單號 ' + reg['單號'] + '。',
     '下一步：請列印簽名表，依序請 ' + signers.join('、') + ' 簽名，於 ' + reg['簽名表期限'] + ' 前交到系辦，逾期申請自動作廢。',
-    '查詢進度或重印簽名表：' + lookupUrl + '（需要單號與手機）',
+    '查詢進度或重印簽名表：' + lookupUrl + '（需要單號，以及手機或 Email）',
   ], [
     'Dear ' + reg['姓名'] + ',',
     'We have received your access application for "' + (space['英文名稱'] || space['名稱']) + '" (No. ' + reg['單號'] + ').',
     'Next step: print the signature form, have it signed by ' + signers.join(', ') + ' in that order, and hand it in to the department office by ' + reg['簽名表期限'] + '. Applications without a signed form by then are voided automatically.',
-    'Check status or reprint the form: ' + lookupUrl + ' (application No. and mobile number required).',
+    'Check status or reprint the form: ' + lookupUrl + ' (you need your application No. and your mobile number or email).',
   ]);
 }
 
@@ -240,6 +245,17 @@ function mailChangeDone(chg, space) {
   ]);
 }
 
+/** 忘記單號：列出這個人的登記單與換卡單（單號、空間、狀態）。 */
+function mailMyApplications(rec, regs, changes, spacesByCode, lookupUrl) {
+  const zh = regs.map(function (r) { const s = spacesByCode[r['空間']] || {}; return '・' + r['單號'] + '　' + (s['名稱'] || r['空間']) + '　' + r['狀態']; })
+    .concat(changes.map(function (c) { return '・' + c['單號'] + '　換卡　' + c['狀態']; }));
+  const en = regs.map(function (r) { const s = spacesByCode[r['空間']] || {}; return '・' + r['單號'] + '  ' + (s['英文名稱'] || s['名稱'] || r['空間']) + '  ' + (REG_STATE_EN[r['狀態']] || r['狀態']); })
+    .concat(changes.map(function (c) { return '・' + c['單號'] + '  Card replacement  ' + (CHG_STATE_EN[c['狀態']] || c['狀態']); }));
+  return applicantMail(rec, '您的門禁申請單號', 'Your access application numbers', {}, [
+    rec['姓名'] + ' 您好：', '以下是您的申請單號與目前狀態：', ''].concat(zh, ['', '查詢進度：' + lookupUrl + '（輸入單號與這個 Email）']), [
+    'Dear ' + rec['姓名'] + ',', 'Here are your application numbers and their current status:', ''].concat(en, ['', 'Check status: ' + lookupUrl + ' (enter the No. and this email address)']));
+}
+
 /** 簽名表交齊、進入審核時告訴申請人：有名額就說審核中；滿員就說候補中、有異動會通知（不給名次）。 */
 function mailFormReceived(reg, space, full) {
   return full
@@ -296,6 +312,6 @@ if (typeof module !== 'undefined') {
   module.exports = {
     MAIL_SENDER_NAME, MAIL_FOOTER, spaceName, mailApplied, mailStaffNew, mailStaffWaitApprove, mailApproved, mailGateApproved,
     mailRejected, mailVoided, mailTasks, mailOpened, mailItemsWaiting, mailRemind, mailItemsCollect, mailEnded,
-    mailFormReceived, mailWatch, mailStatusReport, mailChangeApplied, mailStaffChange, mailChangeApproved, mailGateChange, mailChangeRejected, mailChangeDone, mailDigest,
+    mailMyApplications, mailFormReceived, mailWatch, mailStatusReport, mailChangeApplied, mailStaffChange, mailChangeApproved, mailGateChange, mailChangeRejected, mailChangeDone, mailDigest,
   };
 }

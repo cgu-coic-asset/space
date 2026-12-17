@@ -160,7 +160,8 @@ function createSim(opts) {
   const load = (file) => vm.runInContext(fs.readFileSync(file, 'utf8'), sandbox, { filename: file });
   SHARED.forEach((n) => load(path.join(ROOT, 'shared', n + '.js')));
   GAS_FIRST.forEach((n) => load(path.join(ROOT, 'gas', n + '.js')));
-  fs.readdirSync(path.join(ROOT, 'gas')).filter((f) => f.endsWith('.js') && GAS_FIRST.indexOf(f.slice(0, -3)) === -1)
+  // gas/shared_*.js 是 deploy.sh 複製進去的舊版本，一律用 shared/ 的
+  fs.readdirSync(path.join(ROOT, 'gas')).filter((f) => f.endsWith('.js') && f.indexOf('shared_') !== 0 && GAS_FIRST.indexOf(f.slice(0, -3)) === -1)
     .sort().forEach((f) => load(path.join(ROOT, 'gas', f)));
   // 登入改成 dev:<email>
   vm.runInContext(`verifyIdToken_ = function (t) {
