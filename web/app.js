@@ -217,7 +217,7 @@ function renderNav() {
   nav.innerHTML = NAV.filter((n) => !n[2] || (n[2] === 'admin' ? isAdmin() : state.me.role === 'Super')).map((n) => {
     const cur = hash === n[0] || hash.indexOf(n[0] + '/') === 0;
     return '<a href="' + n[0] + '"' + (cur ? ' aria-current="page"' : '') + '>' + esc(n[1]) + '</a>';
-  }).join('') + '<a href="#/">申請人頁面</a>';
+  }).join('') + '<a href="#/">申請人頁面</a><a href="guide/#roles" target="_blank" rel="noopener">使用說明</a>';
 }
 
 const ROUTES = [
@@ -245,7 +245,10 @@ const ROUTES = [
 async function render() {
   renderNav();
   const hash = location.hash || '#/';
-  const view = $('#view');
+  // 每次換頁換一個新的內容區：上一頁還在載入、晚一步完成時，只會寫進已經拿掉的舊區塊，不會蓋掉這一頁
+  const old = $('#view');
+  const view = old.cloneNode(false);
+  old.replaceWith(view);
   for (const [re, fn, needLogin] of ROUTES) {
     const m = re.exec(hash);
     if (!m) continue;
@@ -291,6 +294,8 @@ async function viewHome(view) {
       L('用單號與手機查詢，也可以重印簽名表。', 'Use your application No. and mobile number. You can also reprint the form.') + '</p></div></a>' +
     '<a class="big-link" href="#/change"><div class="card"><h2>' + L('換卡（遺失、毀損、換新證）', 'Replace access card (lost, damaged, new ID)') + '</h2><p class="muted small">' +
       L('不必重新簽核。送出後舊卡會立即停用。', 'No new signatures needed. Your old card will be disabled right away.') + '</p></div></a>' +
+    '<a class="big-link" href="guide/"><div class="card"><h2>' + L('使用規定與使用說明', 'Rules and user guide') + '</h2><p class="muted small">' +
+      L('申請前請先閱讀：規定、步驟圖解、常見問題。', 'Please read before applying: rules, illustrated steps and FAQ.') + '</p></div></a>' +
     '</div>';
 }
 

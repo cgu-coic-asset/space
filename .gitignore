@@ -23,3 +23,7 @@ gas/shared_*.js
 
 # 例外：校徽（取自 cgu-coic-asset，公開圖案，不是資料）
 !web/cgu-logo.png
+
+# 例外：使用說明的截圖與範例簽名表（全部是本機模擬的虛構資料，由 tools/guide-shots.js 產生）
+!web/guide/img/*.png
+!web/guide/img/*.pdf

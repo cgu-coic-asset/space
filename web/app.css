@@ -186,3 +186,5 @@ dialog h1 { font-size: 1.15rem; }
   body.printing > :not(.print-sheet) { display: none !important; }
   body.printing .print-sheet { display: block; }
 }
+/* 換頁時把焦點移到標題（給螢幕閱讀器），標題本身不畫焦點框 */
+h1[tabindex="-1"]:focus { outline: none; }

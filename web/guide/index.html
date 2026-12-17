@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="zh-Hant" data-lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>使用說明 Guide｜空間門禁申請系統</title>
+<link rel="icon" href="../cgu-logo.png">
+<link rel="stylesheet" href="../app.css">
+<style>
+  /* 中英切換：html[data-lang] 決定顯示哪一種；.both 兩種都顯示 */
+  html[data-lang="zh"] .en:not(.both), html[data-lang="en"] .zh:not(.both) { display: none !important; }
+  .guide { max-width: 980px; margin: 0 auto; padding: 16px 16px 64px; }
+  .guide h2 { font-size: 1.35rem; margin: 2.2em 0 .6em; padding-bottom: .3em; border-bottom: 2px solid var(--accent-soft); scroll-margin-top: 70px; }
+  .guide h3 { font-size: 1.1rem; margin: 1.6em 0 .5em; scroll-margin-top: 70px; }
+  .guide p, .guide li { max-width: 72ch; }
+  .shot { margin: 12px 0 18px; }
+  .shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); background: #fff; }
+  .shot figcaption { font-size: .88rem; color: var(--muted); margin-top: 6px; }
+  .shot.narrow img { max-width: 360px; }
+  .two { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); align-items: start; }
+  .steps { counter-reset: step; list-style: none; padding: 0; }
+  .steps > li { counter-increment: step; position: relative; padding-left: 46px; margin-bottom: 28px; max-width: none; }
+  .steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; font-weight: 700; }
+  .steps > li > strong:first-child { font-size: 1.05rem; }
+  .toc { columns: 2 240px; padding-left: 1.2em; }
+  .roles td:first-child { white-space: nowrap; font-weight: 600; }
+  .mail { border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); padding: 10px 14px; margin: 10px 0 16px; font-size: .9rem; }
+  .mail .h { font-size: .82rem; color: var(--muted); border-bottom: 1px dashed var(--line); padding-bottom: 6px; margin-bottom: 6px; }
+  .mail pre { white-space: pre-wrap; font: inherit; margin: 0; }
+  .flow { width: 100%; height: auto; margin: 8px 0 4px; }
+  .flow text { font: 13px system-ui, "PingFang TC", "Noto Sans TC", sans-serif; fill: var(--text); }
+  .flow .box { fill: var(--card); stroke: var(--accent); stroke-width: 1.5; }
+  .flow .box.ok { stroke: var(--ok); }
+  .flow .box.bad { stroke: var(--bad); }
+  .flow .box.warn { stroke: var(--warn); }
+  .flow .arrow { stroke: var(--muted); stroke-width: 1.5; fill: none; marker-end: url(#arr); }
+  .flow .note { font-size: 11px; fill: var(--muted); }
+  .kbd { font-family: ui-monospace, Menlo, monospace; background: var(--chip); border-radius: 6px; padding: 0 6px; }
+  .topbar .lang { margin-left: auto; }
+  @media print { .topbar, .no-print { display: none !important; } .guide h2 { break-before: page; } }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="../"><img src="../cgu-logo.png" alt=""><span class="brand-text">空間門禁申請系統 <span lang="en">Space Access</span><small>使用說明 User guide</small></span></a>
+  <button type="button" class="lang" id="langBtn">English</button>
+  <a class="btn small" href="../" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.4)"><span class="zh">回到系統</span><span class="en">Open the system</span></a>
+</header>
+
+<main class="guide">
+  <h1><span class="zh">空間門禁申請系統 使用說明</span><span class="en">Space Access System – User Guide</span></h1>
+  <p class="zh">長庚大學智慧運算學院研究空間（目前開放 Lab0306）的門禁申請、核可、讀卡錄卡、借用登記都在這套系統處理。本說明分成兩部分：<strong>申請者</strong>要看的使用規定與使用方法，以及<strong>各管理角色</strong>的操作。畫面都是用模擬資料實際操作的截圖。</p>
+  <p class="en">This system handles access applications, approval, card setup and equipment loans for the research spaces of the College of Intelligent Computing, Chang Gung University (currently Lab0306). The guide has two parts: <strong>rules and how-to for applicants</strong>, and <strong>tasks for each staff role</strong>. All screenshots were taken from a simulated run with fictitious data.</p>
+  <p class="notice small"><span class="zh">網址：<a href="../">https://cgu-coic-asset.github.io/space/</a>　天數、月數等規則以系統設定為準，本說明寫的是預設值。</span><span class="en">Website: <a href="../">https://cgu-coic-asset.github.io/space/</a> — numbers of days and months below are the default settings and may be adjusted by the office.</span></p>
+
+  <nav class="card no-print" aria-label="目錄 Contents">
+    <strong><span class="zh">目錄</span><span class="en">Contents</span></strong>
+    <ol class="toc">
+      <li><a href="#flow"><span class="zh">整體流程</span><span class="en">How it works</span></a></li>
+      <li><a href="#rules"><span class="zh">申請者：使用規定</span><span class="en">Applicants: rules</span></a></li>
+      <li><a href="#howto"><span class="zh">申請者：使用方法</span><span class="en">Applicants: step by step</span></a></li>
+      <li><a href="#more"><span class="zh">查詢、換卡、使用確認</span><span class="en">Status, card replacement, usage check</span></a></li>
+      <li><a href="#roles"><span class="zh">管理角色一覽</span><span class="en">Staff roles</span></a></li>
+      <li><a href="#approver"><span class="zh">核可人（系秘）</span><span class="en">Approver (department secretary)</span></a></li>
+      <li><a href="#gate"><span class="zh">門禁管理人</span><span class="en">Access manager</span></a></li>
+      <li><a href="#recorder"><span class="zh">錄卡人員</span><span class="en">Card recorder</span></a></li>
+      <li><a href="#items"><span class="zh">物品登記人</span><span class="en">Equipment registrar</span></a></li>
+      <li><a href="#admin"><span class="zh">Admin、Super：設定與查詢</span><span class="en">Admin and Super: settings and search</span></a></li>
+      <li><a href="#forms"><span class="zh">產生的表單與通知信</span><span class="en">Generated form and emails</span></a></li>
+      <li><a href="#faq"><span class="zh">常見問題</span><span class="en">FAQ</span></a></li>
+    </ol>
+  </nav>
+
+  <!-- ===================================================== 流程 -->
+  <h2 id="flow"><span class="zh">整體流程</span><span class="en">How it works</span></h2>
+  <svg class="flow" viewBox="0 0 960 300" role="img" aria-labelledby="flowTitle">
+    <title id="flowTitle">申請到刪卡的流程 Flow from application to card removal</title>
+    <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor" style="color:var(--muted)"/></marker></defs>
+    <g>
+      <rect class="box" x="10" y="20" width="130" height="58" rx="10"/><text x="75" y="45" text-anchor="middle">線上申請</text><text x="75" y="63" text-anchor="middle">Apply online</text>
+      <rect class="box" x="170" y="20" width="150" height="58" rx="10"/><text x="245" y="45" text-anchor="middle">印簽名表、三位簽名</text><text x="245" y="63" text-anchor="middle">Print form, 3 signatures</text>
+      <rect class="box warn" x="350" y="20" width="150" height="58" rx="10"/><text x="425" y="45" text-anchor="middle">交系辦→候補排序</text><text x="425" y="63" text-anchor="middle">Hand in → waiting list</text>
+      <rect class="box" x="530" y="20" width="130" height="58" rx="10"/><text x="595" y="45" text-anchor="middle">系秘核可、給座位</text><text x="595" y="63" text-anchor="middle">Approved, seat</text>
+      <rect class="box" x="690" y="20" width="120" height="58" rx="10"/><text x="750" y="45" text-anchor="middle">本人讀卡</text><text x="750" y="63" text-anchor="middle">Card read</text>
+      <rect class="box" x="830" y="20" width="120" height="58" rx="10"/><text x="890" y="45" text-anchor="middle">卡機錄卡</text><text x="890" y="63" text-anchor="middle">Card set up</text>
+      <path class="arrow" d="M140 49h28M320 49h28M500 49h28M660 49h28M810 49h18"/>
+      <text class="note" x="425" y="96" text-anchor="middle">滿員時：候補中 Full: on waiting list</text>
+      <text class="note" x="750" y="96" text-anchor="middle">7 天內 within 7 days</text>
+      <path class="arrow" d="M890 78v50H700"/>
+      <rect class="box ok" x="560" y="110" width="140" height="58" rx="10"/><text x="630" y="135" text-anchor="middle">開通、使用中</text><text x="630" y="153" text-anchor="middle">Active</text>
+      <path class="arrow" d="M560 139H452"/>
+      <rect class="box" x="300" y="110" width="150" height="58" rx="10"/><text x="375" y="135" text-anchor="middle">借椅子、Locker</text><text x="375" y="153" text-anchor="middle">Borrow chair, locker</text>
+      <path class="arrow" d="M630 168v40"/>
+      <rect class="box warn" x="540" y="210" width="180" height="58" rx="10"/><text x="630" y="235" text-anchor="middle">每月使用確認</text><text x="630" y="253" text-anchor="middle">Monthly usage check</text>
+      <path class="arrow" d="M720 239h48"/>
+      <rect class="box bad" x="770" y="210" width="180" height="58" rx="10"/><text x="860" y="235" text-anchor="middle">到期／不再使用→刪卡</text><text x="860" y="253" text-anchor="middle">Expire / leave → card removed</text>
+      <text class="note" x="300" y="240">換卡不重簽：舊卡立即停用、新卡本人讀卡</text>
+      <text class="note" x="300" y="258">Card replacement: no new signatures</text>
+    </g>
+  </svg>
+  <p class="zh small muted">簽名表依序請<strong>指導教授 → 系主任 → 院長（空間管理委員會）</strong>簽名。</p>
+  <p class="en small muted">The form is signed by <strong>your advisor → the department chair → the dean (space committee)</strong>, in that order.</p>
+
+  <!-- ===================================================== 使用規定 -->
+  <h2 id="rules"><span class="zh">申請者：使用規定</span><span class="en">Applicants: rules</span></h2>
+  <h3 class="both">使用規範 <span class="en both">Terms of Use</span></h3>
+  <p class="small muted"><span class="zh">（安全須知一律中英並列；以申請頁顯示的版本為準）</span><span class="en">(Shown in both languages; the version on the application page applies.)</span></p>
+  <div class="two">
+    <ol class="card small" lang="zh-Hant">
+      <li>空間申請以有獨立研究空間需求之研究生為原則，並僅限於申請人本人研究及學習活動使用。期限最長為在學生在學期間或臨時座位空間因需關閉或當學年度結束。</li>
+      <li>申請人需詳閱本校《安全衛生工作守則》並有義務參加學校環安室舉行的安全衛生教育訓練（訓練時間另以電子郵件通知）。已完成訓練者需提供相關證明。</li>
+      <li>貴重器材及個人物品的保管責任由使用者自行負責。</li>
+      <li>環境整潔與安全由全體使用人員共同維護。個人廢棄物應隨手帶離，不得遺留。離開前應確保門窗關閉上鎖。</li>
+      <li>危急事故如火災或氣體洩漏或偵測警報系統發生時，現場人員應立即撤出並向值勤警衛報告 (03)211-8800 分機：5000。</li>
+      <li>違反使用規範或有對他人使用不當侵擾等行為情節嚴重者，將取消使用權。如有公共設備損壞或其他非緊急之異常情形，請向本院空間管理人回報。</li>
+    </ol>
+    <ol class="card small" lang="en">
+      <li>Space application is limited to graduate students with a need for an independent research space, and may only be used by the applicant for their own research and academic activities.</li>
+      <li>Applicants must review the Safety and Health Guidelines and attend the mandatory Environmental Safety and Health Training (schedules sent via email).</li>
+      <li>Users are responsible for safeguarding personal and valuable items.</li>
+      <li>Users share responsibility for cleanliness and safety. Dispose of waste and lock windows and doors before leaving.</li>
+      <li>In emergencies (e.g., fire or gas leaks), evacuate immediately and report to security at (03) 211-8800 ext. 5000.</li>
+      <li>Violations of the usage terms or infringement of others' rights will result in revoked access. Report non-emergency issues or equipment damage to the space manager.</li>
+    </ol>
+  </div>
+
+  <h3><span class="zh">申請與使用規則</span><span class="en">Application and usage rules</span></h3>
+  <ul class="zh">
+    <li><strong>門禁卡只限本人使用</strong>，不得轉借或帶未核准的人員進入。</li>
+    <li><strong>簽名表</strong>：送出申請後 <strong>14 天</strong>內交到系辦，逾期申請自動作廢。</li>
+    <li><strong>使用期間</strong>：在學研究生最長 <strong>6 個月</strong>（一學期）；交換生、TEEP、IIPP、助理等其他身分最長 <strong>3 個月</strong>。</li>
+    <li><strong>候補順位</strong>：滿員時依身分排序，在學研究生優先，同一順位依簽名表交齊的先後。有特殊需要時系辦可調整排序，會記錄原因。申請人只會知道「目前滿員、候補中」，有名額核可時會寄信通知。</li>
+    <li><strong>讀卡</strong>：核可後 <strong>7 天</strong>內帶學生證本人到系辦讀卡；第 5 天會寄提醒，逾期名額讓給候補的人。</li>
+    <li><strong>每月使用確認</strong>：每月 1 日會寄信問你是否仍在使用，請在 14 天內按信裡的連結回覆；不再使用請直接按「釋出座位」，讓給需要的人。</li>
+    <li><strong>到期</strong>：到期前 14 天寄提醒。研究生到期後要繼續使用請重新申請；其他身分到期時若沒有人候補，系統會自動延長一期。</li>
+    <li><strong>借用物品</strong>（椅子、Locker、延長線等）登記在你名下，結束前要歸還。</li>
+    <li><strong>學生證遺失或毀損</strong>：立刻上網報換卡，舊卡會馬上停用；不需要重新簽名。</li>
+    <li><strong>個人資料</strong>：只用於門禁管理，結束後保留 9 年，之後遮蔽。</li>
+  </ul>
+  <ul class="en">
+    <li><strong>Your access card is for your use only.</strong> Do not lend it or let unapproved persons in.</li>
+    <li><strong>Signature form</strong>: hand it in to the department office within <strong>14 days</strong> of applying, or the application is voided.</li>
+    <li><strong>Period</strong>: up to <strong>6 months</strong> (one semester) for enrolled graduate students; up to <strong>3 months</strong> for exchange students, TEEP, IIPP, assistants and others.</li>
+    <li><strong>Waiting list</strong>: when the space is full, applicants are ordered by identity (enrolled graduate students first), then by when the signed form was handed in. The office may adjust the order for special needs, with the reason recorded. You will only see “full – on the waiting list”, and you will be emailed when you are approved.</li>
+    <li><strong>Card reading</strong>: within <strong>7 days</strong> of approval, bring your student ID in person to the department office. A reminder is sent on day 5; after that your place goes to the next person.</li>
+    <li><strong>Monthly usage check</strong>: on the 1st of each month you will be asked whether you are still using the space. Reply within 14 days using the link in the email; if you no longer need it, choose “release my seat”.</li>
+    <li><strong>End of period</strong>: a reminder is sent 14 days before. Graduate students apply again to continue; for other identities, the period is extended automatically if no one is waiting.</li>
+    <li><strong>Borrowed items</strong> (chair, locker, extension cord…) are registered under your name and must be returned before you leave.</li>
+    <li><strong>Lost or damaged student ID</strong>: request a card replacement online right away; your old card is disabled immediately. No new signatures are needed.</li>
+    <li><strong>Personal data</strong> is used only for access management and kept for 9 years after your registration ends, then masked.</li>
+  </ul>
+
+  <!-- ===================================================== 使用方法 -->
+  <h2 id="howto"><span class="zh">申請者：使用方法</span><span class="en">Applicants: step by step</span></h2>
+  <p class="zh">網頁右上角可以切換<strong>中文／English</strong>，系統會記住你的選擇；之後寄給你的信也會用你申請時選的語言。</p>
+  <p class="en">Use the <strong>中文／English</strong> button at the top right to switch languages. Emails will be sent in the language you used when applying.</p>
+  <ol class="steps">
+    <li><strong class="zh">打開網站，選要申請的空間</strong><strong class="en">Open the website and choose a space</strong>
+      <figure class="shot"><img class="zh" src="img/a1-home-zh.png" alt="首頁：申請、查詢、換卡三個選項" loading="lazy"><img class="en" src="img/a1-home-en.png" alt="Home page with apply, status and card replacement" loading="lazy">
+        <figcaption><span class="zh">首頁有三個入口：申請、查詢申請進度、換卡。</span><span class="en">Three options: apply, check status, replace card.</span></figcaption></figure></li>
+    <li><strong class="zh">填寫申請表</strong><strong class="en">Fill in the application form</strong>
+      <p class="zh">標 * 為必填。沒有手機可以不填，之後用 Email 查詢。<strong>交換生還沒有學號</strong>請勾「我還沒有學號」，系統會給一個臨時編號（例 X2026001）。選了身分後，結束日的上限會自動調整。最後閱讀使用規範並勾選同意。</p>
+      <p class="en">Fields marked * are required. Mobile is optional – you can use your email to look up your application. <strong>Exchange students without a student ID yet</strong> tick “I do not have a student ID yet” and get a temporary number (e.g. X2026001). The latest end date adjusts to your identity. Read and accept the terms at the bottom.</p>
+      <div class="two"><figure class="shot"><img class="zh" src="img/a2-apply-zh.png" alt="申請表" loading="lazy"><img class="en" src="img/a2-apply-en.png" alt="Application form" loading="lazy"></figure>
+        <figure class="shot narrow"><img src="img/a9-phone-apply.png" alt="手機上的申請表 Application form on a phone" loading="lazy"><figcaption><span class="zh">手機也可以申請。</span><span class="en">Works on phones too.</span></figcaption></figure></div></li>
+    <li><strong class="zh">送出後記下單號，列印簽名表</strong><strong class="en">Note your application No. and print the form</strong>
+      <p class="zh">畫面會顯示<strong>單號</strong>與下一步，同時寄一封確認信給你。按「列印簽名表」印出 A4 一頁（中英對照）。</p>
+      <p class="en">You will see your <strong>application No.</strong> and the next steps, and receive a confirmation email. Click “Print form” to print a one-page bilingual A4 form.</p>
+      <figure class="shot"><img class="zh" src="img/a3-applied-zh.png" alt="送出後的畫面" loading="lazy"><img class="en" src="img/a3-applied-en.png" alt="After submitting" loading="lazy"></figure></li>
+    <li><strong class="zh">依序請三位簽名，交到系辦</strong><strong class="en">Get the three signatures and hand it in</strong>
+      <p class="zh">請指導教授 → 系主任 → 院長（空間管理委員會）依序簽名，<strong>14 天內</strong>交到系辦。簽名表的樣子見<a href="#forms">產生的表單</a>。</p>
+      <p class="en">Have it signed by your advisor → the department chair → the dean (space committee), and hand it in to the department office <strong>within 14 days</strong>. See the <a href="#forms">sample form</a>.</p></li>
+    <li><strong class="zh">等候核可（滿員時候補）</strong><strong class="en">Wait for approval (waiting list if full)</strong>
+      <p class="zh">系辦收到後會寄信告訴你：有名額就是「審核中」；滿員就是「候補中」，有名額時依序核可並寄信通知。</p>
+      <p class="en">You will be emailed when the office receives your form: “under review” if there is a place, or “on the waiting list” if the space is full. You will be emailed again when approved.</p>
+      <figure class="shot"><img class="zh" src="img/a7-waitlist-zh.png" alt="候補中的查詢畫面" loading="lazy"><img class="en" src="img/a7-waitlist-en.png" alt="Status: on waiting list" loading="lazy"></figure></li>
+    <li><strong class="zh">核可後 7 天內本人讀卡</strong><strong class="en">After approval, have your card read within 7 days</strong>
+      <p class="zh">核可信會寫座位與使用期間。帶<strong>學生證</strong>本人到系辦找門禁管理人讀卡（交換生帶護照或系辦發的臨時卡）。工作人員到卡機設定好後，會再寄「門禁已開通」信。</p>
+      <p class="en">The approval email shows your seat and period. Bring your <strong>student ID</strong> in person to the access manager (exchange students: passport or the temporary card from the office). Once the card is set up on the door reader you will receive an “access activated” email.</p></li>
+    <li><strong class="zh">開通後借椅子、Locker</strong><strong class="en">After activation, borrow a chair or locker</strong>
+      <p class="zh">到系辦登記借用，物品會記在你名下，結束前要歸還。</p>
+      <p class="en">Register at the department office. Items are recorded under your name and must be returned before you leave.</p></li>
+  </ol>
+
+  <!-- ===================================================== 查詢、換卡、確認 -->
+  <h2 id="more"><span class="zh">查詢、換卡、使用確認</span><span class="en">Status, card replacement, usage check</span></h2>
+  <h3><span class="zh">查詢進度、重印簽名表、忘記單號</span><span class="en">Check status, reprint the form, forgot your number</span></h3>
+  <p class="zh">首頁「查詢申請進度」：輸入<strong>單號</strong>與<strong>手機或 Email</strong>。忘記單號時展開「忘記單號？」，輸入學號與 Email，單號會寄到你登記的信箱。</p>
+  <p class="en">“Check application status”: enter your <strong>application No.</strong> and your <strong>mobile or email</strong>. If you forgot the number, open “Forgot your application No.?” and we will email it to the address on your application.</p>
+  <div class="two">
+    <figure class="shot"><img src="img/a4-lookup-zh.png" alt="查詢結果與列印簽名表 Status and reprint" loading="lazy"></figure>
+    <figure class="shot"><img class="zh" src="img/a5-forgot-zh.png" alt="忘記單號" loading="lazy"><img class="en" src="img/a5-forgot-en.png" alt="Forgot your number" loading="lazy"></figure>
+  </div>
+  <h3><span class="zh">換卡（遺失、毀損、換新證）</span><span class="en">Card replacement (lost, damaged, new ID)</span></h3>
+  <p class="zh">首頁「換卡」：輸入學號、手機或 Email、原因。<strong>送出後舊卡立即停用</strong>；系辦核可後寄信請你帶新卡本人讀卡。不需要重新簽名。要延長期間或換空間請改填新申請。</p>
+  <p class="en">“Replace access card”: enter your student ID, mobile or email, and the reason. <strong>Your old card is disabled right away</strong>; once approved you will be asked to bring the new card in person. No new signatures. To extend or change space, submit a new application instead.</p>
+  <figure class="shot"><img class="zh" src="img/a6-change-zh.png" alt="換卡申請" loading="lazy"><img class="en" src="img/a6-change-en.png" alt="Card replacement" loading="lazy"></figure>
+  <h3><span class="zh">每月使用確認</span><span class="en">Monthly usage check</span></h3>
+  <p class="zh">每月 1 日的信裡有一個連結，打開後按「我仍在使用」或「我不再使用，釋出座位」，不需要登入。</p>
+  <p class="en">The email on the 1st of each month contains a link. Open it and choose “I am still using it” or “I no longer need it – release my seat”. No login needed.</p>
+  <figure class="shot"><img class="zh" src="img/a8-confirm-zh.png" alt="使用確認頁" loading="lazy"><img class="en" src="img/a8-confirm-en.png" alt="Usage confirmation page" loading="lazy"></figure>
+
+  <!-- ===================================================== 角色 -->
+  <h2 id="roles"><span class="zh">管理角色一覽</span><span class="en">Staff roles</span></h2>
+  <p class="zh">管理者用學院登記的 Google 帳號登入（右上角）。<strong>管理頁只有中文</strong>。每個空間各自指定下面四種負責人（主要＋代理人，收同樣的通知）；Admin、Super 不必指定也都能做。</p>
+  <p class="en">Staff sign in with their registered Google account (top right). <strong>Staff pages are in Chinese only.</strong> Each space has four kinds of responsible staff (primary and deputies receive the same notices); Admin and Super can do everything.</p>
+  <div class="table-wrap"><table class="roles">
+    <thead><tr><th><span class="zh">角色</span><span class="en">Role</span></th><th><span class="zh">做什麼</span><span class="en">Tasks</span></th><th><span class="zh">收到的通知</span><span class="en">Notices</span></th></tr></thead>
+    <tbody>
+      <tr><td data-label="角色"><span class="zh">核可人（系秘）</span><span class="en">Approver (secretary)</span></td><td data-label="做什麼"><span class="zh">上傳簽名表、勾已交齊、依候補排序核可、指定座位、退件、調整排序、核可換卡、改學號</span><span class="en">Upload signed form, mark received, approve in waiting-list order, assign seat, reject, reorder, approve card replacement, update student ID</span></td><td data-label="通知"><span class="zh">新申請、待核可、換卡、發放與排序變動、隔日情況報告</span><span class="en">New applications, pending approvals, card replacements, issuance and order changes, next-day status report</span></td></tr>
+      <tr><td data-label="角色"><span class="zh">門禁管理人</span><span class="en">Access manager</span></td><td data-label="做什麼"><span class="zh">核對學生證、讀入卡片內碼、提前結束；也可以完成卡機工作</span><span class="en">Check ID, read card number, end early; can also complete card-reader tasks</span></td><td data-label="通知"><span class="zh">待讀卡、卡機工作、發放與排序變動、隔日情況報告</span><span class="en">Cards to read, card-reader tasks, issuance and order changes, status report</span></td></tr>
+      <tr><td data-label="角色"><span class="zh">錄卡人員（可為工讀生）</span><span class="en">Card recorder (may be a student worker)</span></td><td data-label="做什麼"><span class="zh">照「卡機工作」清單到卡機新增或刪除卡號，按完成</span><span class="en">Add or remove card numbers on the door reader from the task list, then mark done</span></td><td data-label="通知"><span class="zh">卡機工作（刪卡標「請優先」）</span><span class="en">Card-reader tasks (removals marked urgent)</span></td></tr>
+      <tr><td data-label="角色"><span class="zh">物品登記人</span><span class="en">Equipment registrar</span></td><td data-label="做什麼"><span class="zh">登記借出椅子、Locker 等，收回時按已歸還</span><span class="en">Register chairs, lockers etc. lent out; mark returned</span></td><td data-label="通知"><span class="zh">剛開通待登記、到期待收回</span><span class="en">Newly activated, items to collect</span></td></tr>
+      <tr><td data-label="角色">Admin</td><td data-label="做什麼"><span class="zh">以上全部，加上取消單子、空間設定、系統設定、新增 Staff 帳號</span><span class="en">All of the above, plus cancel, space and system settings, add Staff accounts</span></td><td data-label="通知"><span class="zh">負責人沒指定時收全部通知</span><span class="en">All notices when no one is assigned</span></td></tr>
+      <tr><td data-label="角色">Super</td><td data-label="做什麼"><span class="zh">全部，加上管理 Admin 帳號、舊表複製、查看 LOG</span><span class="en">Everything, plus Admin accounts, legacy-sheet import, audit log</span></td><td data-label="通知">—</td></tr>
+    </tbody>
+  </table></div>
+  <p class="zh small muted">所有人登入後都能用「查詢」找任何人的登記、卡號與借用紀錄；每個動作都記在 LOG。</p>
+  <p class="en small muted">Every signed-in staff member can search anyone's registrations, cards and loans. Every action is logged.</p>
+
+  <h2 id="approver"><span class="zh">核可人（系秘）</span><span class="en">Approver (department secretary)</span></h2>
+  <h3><span class="zh">管理首頁：只列你要處理的事</span><span class="en">Dashboard: only what you need to do</span></h3>
+  <figure class="shot"><img src="img/b1-dashboard.png" alt="管理首頁 Dashboard" loading="lazy"><figcaption><span class="zh">每個空間顯示名額、各狀態張數、使用確認統計，以及候補排序與待辦。</span><span class="en">Each space shows capacity, counts by status, usage-check results, the waiting list and your to-dos.</span></figcaption></figure>
+  <h3><span class="zh">收到簽名表：上傳掃描檔、按「簽名表已交齊」</span><span class="en">Signed form received: upload scan, mark received</span></h3>
+  <figure class="shot"><img src="img/b2-signed.png" alt="上傳簽名表 Upload signed form" loading="lazy"><figcaption><span class="zh">一定要先上傳掃描檔（PDF、JPG、PNG）才能按已交齊；按了之後排入候補，申請人收到信。</span><span class="en">A scan (PDF/JPG/PNG) must be uploaded first. The applicant is then placed on the waiting list and emailed.</span></figcaption></figure>
+  <h3><span class="zh">核可：依候補排序、指定座位</span><span class="en">Approve in order and assign a seat</span></h3>
+  <figure class="shot"><img src="img/b3-approve.png" alt="核可 Approve" loading="lazy"><figcaption><span class="zh">只能核可候補第一位；名額滿了不能核可。座位預設第一個空位，可以改。核可後申請人與門禁管理人都會收到信。</span><span class="en">Only the first person on the waiting list can be approved, and only if there is a place. The first free seat is suggested. The applicant and the access manager are emailed.</span></figcaption></figure>
+  <h3><span class="zh">候補排序與調整（例：臨時人員急需）</span><span class="en">Waiting list and reordering (e.g. urgent temporary staff)</span></h3>
+  <div class="two">
+    <figure class="shot"><img src="img/b4-queue.png" alt="候補排序 Waiting list" loading="lazy"><figcaption><span class="zh">依順位分段，同一順位依交齊先後。</span><span class="en">Grouped by priority, then by hand-in order.</span></figcaption></figure>
+    <figure class="shot"><img src="img/b5-move-dialog.png" alt="調整排序要填原因 Reason required" loading="lazy"><figcaption><span class="zh">調整排序一定要填原因，會即時通知所有管理者並記在 LOG；申請人看不到名次。</span><span class="en">A reason is required; all managers are notified and it is logged. Applicants never see their position.</span></figcaption></figure>
+  </div>
+  <figure class="shot"><img src="img/b6-queue-moved.png" alt="調整後的排序 After reordering" loading="lazy"><figcaption><span class="zh">調整後，原因顯示在名單上。</span><span class="en">The reason is shown on the list.</span></figcaption></figure>
+  <h3><span class="zh">換卡核可（不用簽名表）</span><span class="en">Approve a card replacement (no form)</span></h3>
+  <figure class="shot"><img src="img/f1-change-approve.png" alt="換卡核可 Card replacement approval" loading="lazy"><figcaption><span class="zh">申請人送出時舊卡的刪除工作已經產生；確認仍在有效期內就按核可。</span><span class="en">Removal of the old card was already queued when the request came in; approve if the person is still within their period.</span></figcaption></figure>
+
+  <h2 id="gate"><span class="zh">門禁管理人</span><span class="en">Access manager</span></h2>
+  <p class="zh">學生帶學生證來時，打開他的登記單（首頁「待讀卡」或查詢學號），<strong>核對是本人</strong>後勾選，用讀卡機刷卡（游標會在卡號欄，讀卡機當鍵盤輸入），按「讀入並通知錄卡」。核可後 7 天沒來的系統會自動作廢。</p>
+  <p class="en">When the student comes, open their registration (“待讀卡” on the dashboard or search by ID), <strong>check their identity</strong>, tick the box, swipe the card on the reader (it types into the card field), then submit. Registrations not read within 7 days are voided automatically.</p>
+  <figure class="shot"><img src="img/c1-readcard.png" alt="讀卡 Read card" loading="lazy"></figure>
+  <figure class="shot"><img src="img/f2-change-read.png" alt="換卡讀新卡 Read new card" loading="lazy"><figcaption><span class="zh">換卡時一樣：核對本人、讀新卡。</span><span class="en">Card replacement works the same way.</span></figcaption></figure>
+
+  <h2 id="recorder"><span class="zh">錄卡人員</span><span class="en">Card recorder</span></h2>
+  <p class="zh">打開「卡機工作」，照清單到卡機上新增或刪除卡號，做完按「已在卡機完成」。<strong>刪除卡號排在最前面，請優先處理</strong>（遺失、到期、離開）。新增完成後，申請人會自動收到開通信。</p>
+  <p class="en">Open “卡機工作” (card-reader tasks), add or remove the card numbers on the door reader, then click “已在卡機完成” (done). <strong>Removals are listed first – handle them first.</strong> The applicant is emailed automatically when the card is added.</p>
+  <figure class="shot"><img src="img/d1-tasks.png" alt="卡機工作 Card-reader tasks" loading="lazy"></figure>
+  <figure class="shot narrow"><img src="img/d2-done-dialog.png" alt="確認完成 Confirm done" loading="lazy"></figure>
+
+  <h2 id="items"><span class="zh">物品登記人</span><span class="en">Equipment registrar</span></h2>
+  <p class="zh">學生來借時，打開他的登記單，選類別、輸入編號（例 3F-L012、152），按「登記借出」；收回時按「已歸還」。同一件不能同時借兩人。到期或提前結束時，首頁與通知會列出待收回的物品。</p>
+  <p class="en">Open the student's registration, choose the category, enter the item number (e.g. 3F-L012, 152) and click “登記借出” (lend). Click “已歸還” when returned. An item cannot be lent to two people. Items to collect are listed when access ends.</p>
+  <figure class="shot"><img src="img/e1-items.png" alt="借用物品 Borrowed items" loading="lazy"></figure>
+
+  <h2 id="admin"><span class="zh">Admin、Super：設定與查詢</span><span class="en">Admin and Super: settings and search</span></h2>
+  <h3><span class="zh">查詢任何人</span><span class="en">Search anyone</span></h3>
+  <figure class="shot"><img src="img/g1-search.png" alt="查詢 Search" loading="lazy"><figcaption><span class="zh">學號（含舊學號、臨時編號）、姓名、卡號（含舊卡）、座位、物品編號、單號、Email 都能查。</span><span class="en">Search by student ID (including old/temporary IDs), name, card (including old cards), seat, item number, application No. or email.</span></figcaption></figure>
+  <h3><span class="zh">使用中名單（可匯出 CSV）</span><span class="en">Current users (CSV export)</span></h3>
+  <figure class="shot"><img src="img/g2-overview.png" alt="使用中名單 Current users" loading="lazy"></figure>
+  <h3><span class="zh">空間設定</span><span class="en">Space settings</span></h3>
+  <p class="zh">每個空間可以設定開放與否、人數上限、座位編號、期間上限、簽名欄、使用規範、聯絡方式、報到與開通說明，以及四種負責人。新增教室只要新增一筆空間。</p>
+  <p class="en">Each space has its own open/closed flag, capacity, seats, maximum periods, signature boxes, terms, contact, check-in and activation notes, and the four kinds of responsible staff. Add a classroom by adding a space.</p>
+  <div class="two"><figure class="shot"><img src="img/g3-spaces.png" alt="空間清單 Spaces" loading="lazy"></figure>
+    <figure class="shot"><img src="img/g4-space-edit.png" alt="空間設定 Space settings" loading="lazy"></figure></div>
+  <h3><span class="zh">系統設定、身分順位、帳號</span><span class="en">System settings, priority by identity, accounts</span></h3>
+  <p class="zh">系統設定可調整各種天數、月數與自動延長開關；身分順位一行一個身分，數字越小越前面（1 用研究生規則，2 以上用交換生及其他規則）；帳號頁新增 Admin（只有 Super 可以）或 Staff。</p>
+  <p class="en">System settings hold the day and month limits and auto-extension switches. Priority by identity: one line per identity, smaller numbers first (1 uses the graduate rules, 2+ the exchange/other rules). Accounts: add Admin (Super only) or Staff.</p>
+  <div class="two"><figure class="shot"><img src="img/g5-settings.png" alt="系統設定 System settings" loading="lazy"></figure>
+    <figure class="shot"><img src="img/g6-accounts.png" alt="帳號 Accounts" loading="lazy"></figure></div>
+  <p class="zh small muted">Super 另有「舊表複製」（從舊門禁試算表只讀、只複製已發卡的人，先預覽再複製）與「LOG」。</p>
+  <p class="en small muted">Super also has the legacy-sheet import (read-only, preview first) and the audit log.</p>
+
+  <!-- ===================================================== 表單與通知信 -->
+  <h2 id="forms"><span class="zh">產生的表單與通知信</span><span class="en">Generated form and emails</span></h2>
+  <h3><span class="zh">簽名表（A4 一頁、中英對照）</span><span class="en">Signature form (one A4 page, bilingual)</span></h3>
+  <p class="zh">右上角 QR code 給系辦掃描，直接打開這張單；內容過長時會自動縮小，保證一頁。<a href="img/form.pdf">下載範例 PDF</a></p>
+  <p class="en">The QR code at the top right opens this application for the office. Long content is scaled down to keep one page. <a href="img/form.pdf">Download sample PDF</a></p>
+  <figure class="shot"><img src="img/form.png" alt="簽名表範例 Sample signature form" loading="lazy" style="max-width:640px"></figure>
+  <h3><span class="zh">通知信範例</span><span class="en">Sample emails</span></h3>
+  <p class="zh small muted">寄給申請人的信用申請時選的語言；寄給管理者的信是中文。</p>
+  <p class="en small muted">Emails to applicants use the language chosen when applying; emails to staff are in Chinese.</p>
+  <div id="mails"><p class="muted small">…</p></div>
+
+  <!-- ===================================================== FAQ -->
+  <h2 id="faq"><span class="zh">常見問題</span><span class="en">FAQ</span></h2>
+  <dl class="zh">
+    <dt><strong>我沒有手機，怎麼查詢？</strong></dt><dd>申請時手機可以不填，查詢與換卡改輸入 Email。</dd>
+    <dt><strong>我是交換生，還沒有學號？</strong></dt><dd>申請時勾「我還沒有學號」，系統給臨時編號。拿到正式學號後請告訴系辦更新。</dd>
+    <dt><strong>為什麼看不到自己排第幾？</strong></dt><dd>候補順序可能因身分或特殊需要調整，系統只告訴你「滿員候補中」，有名額核可時一定會寄信通知。</dd>
+    <dt><strong>核可後沒空去讀卡？</strong></dt><dd>請在 7 天內完成，否則名額會讓給候補的人，需要重新申請。</dd>
+    <dt><strong>學生證掉了？</strong></dt><dd>馬上到首頁「換卡」申請，舊卡會立即停用。</dd>
+    <dt><strong>提早畢業或不再使用？</strong></dt><dd>在每月確認信按「釋出座位」，或告訴系辦；記得歸還借用物品。</dd>
+    <dt><strong>收不到信？</strong></dt><dd>先看垃圾郵件匣；寄件者是「空間門禁申請系統」。</dd>
+  </dl>
+  <dl class="en">
+    <dt><strong>I don't have a mobile phone.</strong></dt><dd>Leave it blank; use your email to look up your application or replace your card.</dd>
+    <dt><strong>I'm an exchange student without a student ID.</strong></dt><dd>Tick “I do not have a student ID yet” to get a temporary number. Tell the office once you get your ID.</dd>
+    <dt><strong>Why can't I see my position on the waiting list?</strong></dt><dd>The order may change by identity or special needs. You will always be emailed when you are approved.</dd>
+    <dt><strong>I can't come to read my card after approval.</strong></dt><dd>Please come within 7 days; otherwise your place goes to the next person and you need to apply again.</dd>
+    <dt><strong>I lost my student ID.</strong></dt><dd>Request a card replacement on the home page right away; your old card is disabled immediately.</dd>
+    <dt><strong>I'm leaving early.</strong></dt><dd>Choose “release my seat” in the monthly email or tell the office, and return borrowed items.</dd>
+    <dt><strong>I didn't get an email.</strong></dt><dd>Check your spam folder. The sender is “空間門禁申請系統”.</dd>
+  </dl>
+</main>
+
+<script>
+(function () {
+  const KEY = 'space.lang';
+  let lang;
+  try { lang = localStorage.getItem(KEY); } catch (e) { /* 私密模式 */ }
+  if (!lang) lang = /^zh/i.test(navigator.language || '') ? 'zh' : 'en';
+  const btn = document.getElementById('langBtn');
+  const apply = () => {
+    document.documentElement.dataset.lang = lang;
+    document.documentElement.lang = lang === 'en' ? 'en' : 'zh-Hant';
+    btn.textContent = lang === 'en' ? '中文' : 'English';
+  };
+  btn.onclick = () => { lang = lang === 'en' ? 'zh' : 'en'; try { localStorage.setItem(KEY, lang); } catch (e) { /* 私密模式 */ } apply(); };
+  apply();
+
+  // 範例信（tools/guide-shots.js 在模擬環境產生，全部是虛構資料）
+  const LABELS = {
+    applied: ['申請送出（寄給申請人）', 'Application received (to applicant)'],
+    formFull: ['簽名表交齊、滿員候補（寄給申請人，英文）', 'Form received, on waiting list (to applicant, English)'],
+    opened: ['門禁已開通（寄給申請人）', 'Access activated (to applicant)'],
+    confirm: ['每月使用確認（寄給申請人）', 'Monthly usage check (to applicant)'],
+    tasks: ['卡機工作（寄給門禁管理人、錄卡人員）', 'Card-reader task (to staff)'],
+    watch: ['候補排序調整（寄給核可人、門禁管理人、Admin）', 'Waiting-list reordered (to managers)'],
+    change: ['換卡待核可（寄給核可人）', 'Card replacement to approve (to approver)'],
+    approved: ['換卡已核可（寄給申請人）', 'Card replacement approved (to applicant)'],
+  };
+  const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  fetch('mails.json').then((r) => r.json()).then((m) => {
+    document.getElementById('mails').innerHTML = Object.keys(LABELS).filter((k) => m[k]).map((k) =>
+      '<h4 style="margin:14px 0 4px"><span class="zh">' + esc(LABELS[k][0]) + '</span><span class="en">' + esc(LABELS[k][1]) + '</span></h4>' +
+      '<div class="mail"><div class="h">To: ' + esc(m[k].to) + '<br>Subject: ' + esc(m[k].subject) + '</div><pre>' + esc(m[k].body) + '</pre></div>').join('');
+  }).catch(() => { document.getElementById('mails').innerHTML = ''; });
+})();
+</script>
+</body>
+</html>
