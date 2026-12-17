@@ -780,3 +780,15 @@ test('統一入口：訪客看到開放與暫停的入口（不含隱藏）；Ad
   assert.strictEqual(ok(sim.call('portal.list', { all: true }, SUPER)).entries.length, 3, '編輯時看得到隱藏的');
   assert.ok(ok(sim.call('log.list', { q: '入口' }, SUPER)).rows.some((r) => r['動作'] === '修改入口'));
 });
+
+test('統一入口「限登入」：沒登入看不到，任何 Google 帳號登入後看得到', () => {
+  const sim = ready();
+  const entries = ok(sim.call('portal.list', { all: true }, SEC)).entries;
+  entries[0]['狀態'] = '限登入';
+  ok(sim.call('portal.save', { entries }, SEC));
+  assert.deepStrictEqual(ok(sim.call('portal.list', {})).entries.map((e) => e['代碼']), ['space']);
+  const tester = ok(sim.call('portal.list', {}, 'tester@gmail.com'));
+  assert.deepStrictEqual(tester.entries.map((e) => e['代碼']), ['asset', 'space']);
+  assert.strictEqual(tester.loggedIn, true);
+  assert.strictEqual(tester.canEdit, false);
+});

@@ -12,8 +12,8 @@ function portalRows_() {
 function portalList_(payload, actor) {
   const canEdit = can(actor.role, 'settings.edit');
   const rows = portalRows_();
-  return { entries: payload.all && canEdit ? rows.sort(function (a, b) { return (parseInt(a['排序'], 10) || 99) - (parseInt(b['排序'], 10) || 99); }) : publicPortal(rows),
-    canEdit: canEdit };
+  return { entries: payload.all && canEdit ? rows.sort(function (a, b) { return (parseInt(a['排序'], 10) || 99) - (parseInt(b['排序'], 10) || 99); }) : publicPortal(rows, actor.loggedIn),
+    canEdit: canEdit, loggedIn: actor.loggedIn, email: actor.email };
 }
 
 /** 整份替換。payload：{ entries }。 */

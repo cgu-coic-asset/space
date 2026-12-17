@@ -1,13 +1,15 @@
 /**
  * 統一入口（https://cgu-coic-asset.github.io/portal/）的入口清單規則（純邏輯，前後端共用）。
  * 清單存在空間門禁系統後端「入口」分頁；Admin、Super 在入口頁編輯。
- * 狀態：開放（可以點）、暫停（灰色＋暫停說明，不能點）、隱藏（不顯示）。
+ * 狀態：開放（可以點）、限登入（用 Google 登入後才看得到，例：還在測試的系統）、暫停（灰色＋暫停說明，不能點）、隱藏（不顯示）。
+ * 限登入只是不顯示連結，那個系統本身的網址仍然公開。
  */
 
 var PORTAL_OPEN = '開放';
 var PORTAL_PAUSED = '暫停';
 var PORTAL_HIDDEN = '隱藏';
-var PORTAL_STATES = [PORTAL_OPEN, PORTAL_PAUSED, PORTAL_HIDDEN];
+var PORTAL_LOGIN = '限登入';
+var PORTAL_STATES = [PORTAL_OPEN, PORTAL_LOGIN, PORTAL_PAUSED, PORTAL_HIDDEN];
 
 var PORTAL_FIELDS = ['代碼', '排序', '名稱', '英文名稱', '說明', '英文說明', '網址', '圖示', '狀態', '暫停說明', '暫停說明英文', '標籤', '英文標籤'];
 
@@ -51,12 +53,12 @@ function validatePortal(list) {
   return { ok: errors.length === 0, errors: errors, rows: rows };
 }
 
-/** 給一般訪客看的：不含隱藏，依排序。 */
-function publicPortal(rows) {
-  return (rows || []).filter(function (r) { return r['狀態'] !== PORTAL_HIDDEN; })
+/** 給訪客看的：不含隱藏；限登入的只給已登入的人。依排序。 */
+function publicPortal(rows, loggedIn) {
+  return (rows || []).filter(function (r) { return r['狀態'] !== PORTAL_HIDDEN && (r['狀態'] !== PORTAL_LOGIN || loggedIn); })
     .sort(function (a, b) { return (parseInt(a['排序'], 10) || 99) - (parseInt(b['排序'], 10) || 99); });
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { PORTAL_OPEN, PORTAL_PAUSED, PORTAL_HIDDEN, PORTAL_STATES, PORTAL_FIELDS, DEFAULT_PORTAL, portalUrlOk, validatePortal, publicPortal };
+  module.exports = { PORTAL_OPEN, PORTAL_PAUSED, PORTAL_HIDDEN, PORTAL_LOGIN, PORTAL_STATES, PORTAL_FIELDS, DEFAULT_PORTAL, portalUrlOk, validatePortal, publicPortal };
 }
