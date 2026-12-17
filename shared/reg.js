@@ -57,6 +57,26 @@ var APPLY_FIELDS = [
 
 var MASK = '（已遮蔽）';
 
+/** 防機器人與頻率限制（比照 cgu-coic-asset）。 */
+var APPLY_LIMITS = { minFillSeconds: 8, perContactPerHour: 3, globalPerHour: 60 };
+
+function botCheck(meta) {
+  const m = meta || {};
+  if (String(m.hp || '').trim()) return '無法送出，請重新整理後再試 / Unable to submit, please reload and try again';
+  const t = Number(m.elapsed);
+  if (!isFinite(t)) return '無法送出，請重新整理後再試 / Unable to submit, please reload and try again';
+  if (t < APPLY_LIMITS.minFillSeconds) return '請確認資料後再按一次送出 / Please check your entries and submit again';
+  return '';
+}
+
+/** counts：{ contact（同學號或手機近一小時張數）, global（近一小時全部張數） }。 */
+function rateCheck(counts) {
+  const c = counts || {};
+  if ((c.global || 0) >= APPLY_LIMITS.globalPerHour) return '目前申請太多，請稍後再試 / Too many requests, please try again later';
+  if ((c.contact || 0) >= APPLY_LIMITS.perContactPerHour) return '一小時內最多送出 ' + APPLY_LIMITS.perContactPerHour + ' 次 / At most ' + APPLY_LIMITS.perContactPerHour + ' submissions per hour';
+  return '';
+}
+
 /** 下一個單號：前綴＋yyyyMMdd＋「-」＋兩位序號（同一天接續，超過 99 變三位）。 */
 function nextId(prefix, existingIds, dateText) {
   const head = prefix + String(dateText).replace(/-/g, '') + '-';
@@ -283,7 +303,7 @@ if (typeof module !== 'undefined') {
   module.exports = {
     REG_WAIT_FORM, REG_WAIT_APPROVE, REG_WAIT_READ, REG_WAIT_RECORD, REG_ACTIVE, REG_WAIT_DELETE, REG_ENDED, REG_VOID,
     REG_REJECTED, REG_STATES, REG_FINAL_STATES, REG_OCCUPY_STATES, REG_STATE_EN, IDENTITIES, APPLY_FIELDS, MASK,
-    REG_MASK_FIELDS, nextId, normalizeStudentId, phoneDigits, normalizeCard, machineCards, withMachineCard, isFinal,
+    REG_MASK_FIELDS, APPLY_LIMITS, botCheck, rateCheck, nextId, normalizeStudentId, phoneDigits, normalizeCard, machineCards, withMachineCard, isFinal,
     openRegFor, validateApplication, formDeadline, occupying, occupancy, approvalQueue, approveCheck, cardConflict,
     dailyPlan, maskTargets, maskedChanges, maskCard, regForApplicant,
   };

@@ -1,0 +1,234 @@
+/**
+ * 登記單（新申請）的管理動作：上傳簽核單、簽名表已交齊、核可、退件、讀卡、提前結束、取消、改結束日、備註。
+ * 規則在 shared/reg.js、shared/task.js；流程見 docs/規格書.md 第 6.1 節。
+ */
+
+function regList_(payload) {
+  const space = String(payload.space || '');
+  const states = [].concat(payload.states || []).filter(Boolean);
+  const rows = readRows_(regSheet_()).filter(function (r) {
+    return (!space || r['空間'] === space) && (!states.length || states.indexOf(r['狀態']) !== -1);
+  });
+  return { rows: rows.map(publicRow_).reverse() };
+}
+
+/** 單張登記單：本單、物品、相關卡機工作、同一學號的其他單與換卡單、核可用的名額與座位、我能做的事。 */
+function regGet_(payload, actor) {
+  const reg = findReg_(payload.id);
+  const space = spacesByCode_()[reg['空間']] || {};
+  const regs = readRows_(regSheet_());
+  const sid = normalizeStudentId(reg['學號']);
+  const tasks = readRows_(taskSheet_()).filter(function (t) { return t['登記單號'] === reg['單號']; });
+  const out = {
+    reg: publicRow_(reg),
+    space: { code: space['空間代碼'], name: space['名稱'], nameEn: space['英文名稱'], signers: signerList(space), terms: space['使用規範'],
+      termsEn: space['使用規範英文'], contactEmail: space['聯絡信箱'], contactPhone: space['聯絡電話'], maxMonths: maxMonths(space, settings_()) },
+    items: itemsOfReg(readRows_(itemSheet_()), reg['單號']).map(publicRow_),
+    tasks: sortTasks(tasks).map(publicRow_),
+    others: sid && reg['學號'] !== MASK ? regs.filter(function (r) { return normalizeStudentId(r['學號']) === sid && r['單號'] !== reg['單號']; }).map(publicRow_) : [],
+    changes: sid && reg['學號'] !== MASK ? readRows_(changeSheet_()).filter(function (c) { return normalizeStudentId(c['學號']) === sid; }).map(publicRow_) : [],
+    categories: categories_(),
+    can: {
+      approve: canDuty(actor, space, DUTY_APPROVER), gate: canDuty(actor, space, DUTY_GATE),
+      record: canDuty(actor, space, [DUTY_GATE, DUTY_RECORDER]), items: canDuty(actor, space, DUTY_ITEMS),
+      cancel: can(actor.role, 'reg.cancel'),
+    },
+  };
+  if (reg['狀態'] === REG_WAIT_APPROVE || reg['狀態'] === REG_WAIT_FORM) {
+    const occ = occupancy(regs, space, reg['單號']);
+    const queue = approvalQueue(regs, reg['空間']).map(function (r) { return r['單號']; });
+    out.occupancy = occ;
+    out.queuePosition = queue.indexOf(reg['單號']) + 1;
+    out.queueLength = queue.length;
+  }
+  return out;
+}
+
+function regUploadScan_(payload, actor) {
+  const reg = findReg_(payload.id);
+  requireDuty_(actor, spacesByCode_()[reg['空間']], DUTY_APPROVER);
+  if ([REG_WAIT_FORM, REG_WAIT_APPROVE].indexOf(reg['狀態']) === -1) throw new AppError('BAD_REQUEST', '只有待交簽名表、待核可的單可以上傳簽核單');
+  const ext = SCAN_MIMES[payload.mime];
+  if (!ext) throw new AppError('BAD_REQUEST', '只接受 PDF、JPG、PNG');
+  const bytes = Utilities.base64Decode(String(payload.data || ''));
+  if (!bytes.length || bytes.length > SCAN_MAX_BYTES) throw new AppError('BAD_REQUEST', '檔案是空的或超過 10 MB');
+  const existing = String(reg['簽核單'] || '').split(',').filter(Boolean);
+  const name = reg['單號'] + '_簽核單_' + (existing.length + 1) + '.' + ext;
+  const file = scanFolder_(reg['單號']).createFile(Utilities.newBlob(bytes, payload.mime, name));
+  const r = updateRow_(regSheet_(), reg, { '簽核單': existing.concat([file.getId()]).join(',') }, actor);
+  writeLog_(actor, '上傳簽核單', '登記單', reg['單號'], '', { 檔名: name, 原始檔名: String(payload.name || '').slice(0, 100) }, '', '網頁');
+  return { reg: publicRow_(r.row) };
+}
+
+function scanFolder_(id) {
+  const parent = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('FOLDER_SCAN'));
+  const it = parent.getFoldersByName(id);
+  return it.hasNext() ? it.next() : parent.createFolder(id);
+}
+
+/** 看簽核單（管理角色）。payload：{ id, fileId }。 */
+function regScan_(payload) {
+  const reg = findReg_(payload.id);
+  if (String(reg['簽核單'] || '').split(',').indexOf(payload.fileId) === -1) throw new AppError('NOT_FOUND', '找不到這個檔案');
+  const blob = DriveApp.getFileById(payload.fileId).getBlob();
+  return { name: blob.getName(), mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
+}
+
+function regSigned_(payload, actor) {
+  const reg = findReg_(payload.id);
+  const space = spacesByCode_()[reg['空間']];
+  requireDuty_(actor, space, DUTY_APPROVER);
+  if (reg['狀態'] !== REG_WAIT_FORM) throw new AppError('BAD_REQUEST', '這張單不在待交簽名表狀態');
+  if (!String(reg['簽核單'] || '').split(',').filter(Boolean).length) throw new AppError('BAD_REQUEST', '請先上傳簽好的簽名表掃描檔');
+  const r = updateRow_(regSheet_(), reg, { '狀態': REG_WAIT_APPROVE, '簽名表交齊時間': now_(), '簽名表交齊經手': actor.email }, actor);
+  writeLog_(actor, '簽名表已交齊', '登記單', reg['單號'], r.before, r.after, '', '網頁');
+  sendMail_(dutyEmails_(space, DUTY_APPROVER), mailStaffWaitApprove(r.row, space, adminUrl_('reg/' + reg['單號'])), actor.email);
+  return { reg: publicRow_(r.row) };
+}
+
+function regApprove_(payload, actor) {
+  const reg = findReg_(payload.id);
+  const space = spacesByCode_()[reg['空間']];
+  requireDuty_(actor, space, DUTY_APPROVER);
+  const check = approveCheck(reg, space, readRows_(regSheet_()), payload, settings_());
+  if (check.errors.length) throw new AppError('BAD_REQUEST', check.errors.join('；'), { errors: check.errors });
+  const r = updateRow_(regSheet_(), reg, Object.assign({ '狀態': REG_WAIT_READ, '核可時間': now_(), '核可經手': actor.email }, check.fields), actor);
+  writeLog_(actor, '核可', '登記單', reg['單號'], r.before, r.after, '', '網頁');
+  sendMail_(r.row['Email'], mailApproved(r.row, space));
+  sendMail_(dutyEmails_(space, DUTY_GATE), mailGateApproved(r.row, space, adminUrl_('reg/' + reg['單號'])));
+  return { reg: publicRow_(r.row) };
+}
+
+function regReject_(payload, actor) {
+  const reg = findReg_(payload.id);
+  const space = spacesByCode_()[reg['空間']];
+  requireDuty_(actor, space, DUTY_APPROVER);
+  const reason = String(payload.reason || '').trim();
+  if (!reason) throw new AppError('BAD_REQUEST', '請填未核可原因');
+  if ([REG_WAIT_FORM, REG_WAIT_APPROVE].indexOf(reg['狀態']) === -1) throw new AppError('BAD_REQUEST', '只有待交簽名表、待核可的單可以退件');
+  const r = updateRow_(regSheet_(), reg, { '狀態': REG_REJECTED, '未核可原因': reason.slice(0, 300), '終止時間': now_() }, actor);
+  writeLog_(actor, '未核可', '登記單', reg['單號'], r.before, r.after, reason, '網頁');
+  sendMail_(r.row['Email'], mailRejected(r.row, space));
+  return { reg: publicRow_(r.row) };
+}
+
+/** 讀卡：門禁管理人確認本人後讀入卡片內碼，產生「新增卡號」工作。 */
+function regReadCard_(payload, actor) {
+  const reg = findReg_(payload.id);
+  const space = spacesByCode_()[reg['空間']];
+  requireDuty_(actor, space, DUTY_GATE);
+  if (reg['狀態'] !== REG_WAIT_READ) throw new AppError('BAD_REQUEST', '這張單不在待讀卡狀態');
+  if (!payload.identityChecked) throw new AppError('BAD_REQUEST', '請先核對學生證確認是本人');
+  const c = normalizeCard(payload.card);
+  if (!c.ok) throw new AppError('BAD_REQUEST', c.error);
+  const conflict = cardConflict(readRows_(regSheet_()), readRows_(changeSheet_()), c.card, reg['學號']);
+  if (conflict) throw new AppError('DUPLICATE', '卡號 ' + c.card + ' 目前登記在 ' + conflict['姓名'] + '（' + conflict['學號'] + '，' + conflict['單號'] + '）名下');
+  const r = updateRow_(regSheet_(), reg, { '狀態': REG_WAIT_RECORD, '卡號': c.card, '讀卡時間': now_(), '讀卡經手': actor.email }, actor);
+  const created = createTasks_([{ '類型': TASK_ADD, '空間': reg['空間'], '卡號': c.card, '學號': reg['學號'], '姓名': reg['姓名'],
+    '座位': reg['座位'], '登記單號': reg['單號'], '來源單號': reg['單號'], '備註': '新申請開通' }]);
+  writeLog_(actor, '讀卡', '登記單', reg['單號'], r.before, r.after, '', '網頁');
+  notifyTasks_(created);
+  return { reg: publicRow_(r.row), task: created[0] };
+}
+
+/** 提前結束（使用中）：門禁管理人、核可人或 Admin。 */
+function regEnd_(payload, actor) {
+  const reg = findReg_(payload.id);
+  requireDuty_(actor, spacesByCode_()[reg['空間']], [DUTY_GATE, DUTY_APPROVER]);
+  if (reg['狀態'] !== REG_ACTIVE) throw new AppError('BAD_REQUEST', '只有使用中的單可以提前結束');
+  const reason = String(payload.reason || '').trim();
+  if (!reason) throw new AppError('BAD_REQUEST', '請填結束原因');
+  return { reg: publicRow_(endReg_(reg, '提前結束：' + reason, actor, '網頁')) };
+}
+
+/** 取消（Admin）：任何還沒終止的單。 */
+function regCancel_(payload, actor) {
+  const reg = findReg_(payload.id);
+  if (isFinal(reg) || reg['狀態'] === REG_WAIT_DELETE) throw new AppError('BAD_REQUEST', '這張單已經結束或正在刪卡');
+  const reason = String(payload.reason || '').trim();
+  if (!reason) throw new AppError('BAD_REQUEST', '請填取消原因');
+  return { reg: publicRow_(endReg_(reg, '取消：' + reason, actor, '網頁')) };
+}
+
+/**
+ * 結束一張登記單（到期、提前結束、取消共用）：取消還沒做的新增卡號、為卡機上的卡產生刪除工作、改狀態，
+ * 處理相關換卡單，寄通知。回傳更新後的列。
+ */
+function endReg_(reg, reason, actor, source) {
+  const space = spacesByCode_()[reg['空間']] || {};
+  const tasks = readRows_(taskSheet_());
+  const plan = endPlan(reg, tasks);
+  if (plan.cancelTaskIds.length) {
+    updateRowsWhere_(taskSheet_(), function (t) {
+      return plan.cancelTaskIds.indexOf(t['工作編號']) !== -1 ? { '狀態': TASK_CANCELLED, '完成時間': now_(), '完成經手': actor.email || '系統', '備註': reason } : null;
+    });
+  }
+  const created = createTasks_(plan.deleteCards.map(function (card) {
+    return { '類型': TASK_DEL, '空間': reg['空間'], '卡號': card, '學號': reg['學號'], '姓名': reg['姓名'], '座位': reg['座位'],
+      '登記單號': reg['單號'], '來源單號': reg['單號'], '備註': reason };
+  }));
+  const changes = { '狀態': plan.state, '結束原因': reason };
+  if (REG_FINAL_STATES.indexOf(plan.state) !== -1) changes['終止時間'] = now_();
+  const r = updateRow_(regSheet_(), reg, changes, actor);
+  writeLog_(actor, '結束登記', '登記單', reg['單號'], r.before, r.after, reason, source);
+
+  settleChangesFor_(reg['單號'], actor);
+  notifyTasks_(created);
+  const out = itemsOfReg(readRows_(itemSheet_()), reg['單號'], true);
+  if (out.length) sendMail_(dutyEmails_(space, DUTY_ITEMS), mailItemsCollect(r.row, space, itemsText(out), adminUrl_('reg/' + reg['單號'])));
+  if (plan.state === REG_ENDED) sendMail_(r.row['Email'], mailEnded(r.row, space));
+  if (plan.state === REG_VOID) sendMail_(r.row['Email'], mailVoided(r.row, space, reason));
+  return r.row;
+}
+
+/** 登記單結束或工作有變化後，處理還沒結案的換卡單：待錄卡的看工作是否處理完；待核可、待讀卡的若已沒有使用中的登記單就取消。 */
+function settleChangesFor_(regId, actor) {
+  const regsById = {};
+  readRows_(regSheet_()).forEach(function (r) { regsById[r['單號']] = r; });
+  const tasks = readRows_(taskSheet_());
+  readRows_(changeSheet_()).forEach(function (c) {
+    if (CHG_FINAL_STATES.indexOf(c['狀態']) !== -1) return;
+    const ids = changeRegIds(c);
+    if (regId && ids.indexOf(regId) === -1) return;
+    if (c['狀態'] === CHG_WAIT_RECORD) {
+      const outcome = changeOutcome(c, tasks);
+      if (outcome) finishChange_(c, outcome, tasks, actor);
+      return;
+    }
+    const stillActive = ids.some(function (id) { return regsById[id] && regsById[id]['狀態'] === REG_ACTIVE; });
+    if (!stillActive) {
+      const r = updateRow_(changeSheet_(), c, { '狀態': CHG_CANCELLED, '終止時間': now_() }, actor);
+      writeLog_(actor, '換卡取消', '換卡單', c['單號'], r.before, r.after, '登記單已結束', '系統');
+    }
+  });
+}
+
+/** 改核准結束日（核可人或 Admin）。不能早於起始日、不能超過最長使用期間。 */
+function regSetEnd_(payload, actor) {
+  const reg = findReg_(payload.id);
+  const space = spacesByCode_()[reg['空間']];
+  requireDuty_(actor, space, DUTY_APPROVER);
+  if ([REG_WAIT_READ, REG_WAIT_RECORD, REG_ACTIVE].indexOf(reg['狀態']) === -1) throw new AppError('BAD_REQUEST', '這個狀態不能改結束日');
+  const start = normalizeDate(reg['核准起始日'] || payload.start);
+  const end = normalizeDate(payload.end);
+  if (!end) throw new AppError('BAD_REQUEST', '結束日格式不對');
+  const changes = { '核准結束日': end };
+  if (!reg['核准起始日']) {
+    if (!start) throw new AppError('BAD_REQUEST', '請一併填核准起始日');
+    changes['核准起始日'] = start;
+  }
+  if (end < start) throw new AppError('BAD_REQUEST', '結束日不能早於起始日');
+  const limit = addMonthsInclusive(start, maxMonths(space, settings_()));
+  if (end > limit) throw new AppError('BAD_REQUEST', '使用期間最長 ' + maxMonths(space, settings_()) + ' 個月（結束日最晚 ' + limit + '）');
+  if (end !== reg['核准結束日']) changes['到期提醒'] = '';
+  const r = updateRow_(regSheet_(), reg, changes, actor);
+  writeLog_(actor, '改結束日', '登記單', reg['單號'], r.before, r.after, String(payload.reason || ''), '網頁');
+  return { reg: publicRow_(r.row) };
+}
+
+function regNote_(payload, actor) {
+  const reg = findReg_(payload.id);
+  const r = updateRow_(regSheet_(), reg, { '管理備註': String(payload.note || '').slice(0, 1000) }, actor);
+  writeLog_(actor, '改備註', '登記單', reg['單號'], r.before, r.after, '', '網頁');
+  return { reg: publicRow_(r.row) };
+}

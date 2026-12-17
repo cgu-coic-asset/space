@@ -1,0 +1,334 @@
+/**
+ * 完整流程測試：在 Apps Script 模擬器（tools/gas-sim.js）上跑後端，像前端一樣呼叫 API。
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const { createSim } = require('./gas-sim.js');
+
+const SUPER = 'ericckfeng@gmail.com';
+const SEC = 'sec@cgu.edu.tw';
+const GATE = 'gate@cgu.edu.tw';
+const WORKER = 'worker@gmail.com';
+const OFFICE = 'office@cgu.edu.tw';
+const OTHER = 'other@cgu.edu.tw';
+
+function ok(res) {
+  if (!res.ok) assert.fail(res.error.code + '：' + res.error.message);
+  return res.data;
+}
+function err(res, pattern) {
+  assert.ok(!res.ok, '應該失敗卻成功');
+  if (pattern) assert.match(res.error.message, pattern);
+  return res.error;
+}
+
+/** 建好帳號與 Lab0306 負責人的模擬器。 */
+function ready(opts) {
+  const sim = createSim({ quiet: true });
+  [[SEC, 'Admin'], [GATE, 'Staff'], [WORKER, 'Staff'], [OFFICE, 'Staff'], [OTHER, 'Staff']].forEach(([e, l]) => {
+    ok(sim.call('admin.save', { Email: e, 等級: l, 狀態: '啟用' }, SUPER));
+  });
+  const space = sim.rows('SYSTEM', '空間').find((s) => s['空間代碼'] === 'Lab0306');
+  ok(sim.call('space.save', { space: Object.assign({}, space, {
+    '核可人': SEC, '門禁管理人': GATE, '錄卡人員': WORKER, '物品登記人': OFFICE, '聯絡信箱': 'coic@cgu.edu.tw',
+    '人數上限': (opts && opts.capacity) || '24',
+  }) }, SUPER));
+  sim.today = sim.run('today_()');
+  sim.mails.length = 0;
+  return sim;
+}
+
+function apply(sim, sid, extra) {
+  return sim.call('reg.apply', Object.assign({
+    '空間': 'Lab0306', '姓名': '學生' + sid, '學號': sid, '系所': '人工智慧學系', '手機': '09' + sid.replace(/\D/g, '').padStart(8, '1').slice(-8),
+    'Email': sid + '@cgu.edu.tw', '指導教授': '張賢宗', '國籍': 'Taiwan', '身分': '碩士生 Master',
+    '預計起始日': sim.today, '預計結束日': sim.run(`addMonthsInclusive('${sim.today}', 6)`), '研究內容': 'LLM 研究',
+    '同意': true, _meta: { hp: '', elapsed: 30 },
+  }, extra || {}));
+}
+
+/** 申請到開通的完整步驟，回傳單號。 */
+function activate(sim, sid, seat, card) {
+  const id = ok(apply(sim, sid)).reg['單號'];
+  ok(sim.call('reg.uploadScan', { id, mime: 'application/pdf', name: 'a.pdf', data: Buffer.from('%PDF').toString('base64') }, SEC));
+  ok(sim.call('reg.signed', { id }, SEC));
+  ok(sim.call('reg.approve', { id, seat }, SEC));
+  ok(sim.call('reg.readCard', { id, card, identityChecked: true }, GATE));
+  const task = ok(sim.call('task.list', { space: 'Lab0306' }, WORKER)).rows.find((t) => t['登記單號'] === id);
+  ok(sim.call('task.done', { id: task['工作編號'] }, WORKER));
+  return id;
+}
+
+const mailTo = (sim, email) => sim.mails.filter((m) => m.to.split(',').indexOf(email) !== -1);
+
+test('新申請：從送出到開通、登記物品、到期刪卡結束', () => {
+  const sim = ready();
+  const res = ok(apply(sim, 'M1149028'));
+  const id = res.reg['單號'];
+  assert.match(id, /^S\d{8}-01$/);
+  assert.strictEqual(res.reg['狀態'], '待交簽名表');
+  assert.ok(mailTo(sim, 'm1149028@cgu.edu.tw')[0].body.includes('Next step'), '申請人收到中英文信');
+  assert.ok(mailTo(sim, SEC).length === 1, '核可人收到新申請通知');
+
+  // 沒上傳掃描檔不能勾已交齊
+  err(sim.call('reg.signed', { id }, SEC), /請先上傳/);
+  ok(sim.call('reg.uploadScan', { id, mime: 'application/pdf', name: 'a.pdf', data: Buffer.from('%PDF-1.4').toString('base64') }, SEC));
+  ok(sim.call('reg.signed', { id }, SEC));
+  const got = ok(sim.call('reg.get', { id }, SEC));
+  assert.strictEqual(got.reg['狀態'], '待核可');
+  assert.strictEqual(got.queuePosition, 1);
+  assert.strictEqual(got.occupancy.freeSeats.length, 24);
+  // 掃描檔讀得回來
+  const fileId = got.reg['簽核單'];
+  assert.strictEqual(Buffer.from(ok(sim.call('reg.scan', { id, fileId }, GATE)).data, 'base64').toString(), '%PDF-1.4');
+
+  sim.mails.length = 0;
+  ok(sim.call('reg.approve', { id, seat: '5' }, SEC));
+  assert.ok(mailTo(sim, 'm1149028@cgu.edu.tw')[0].body.includes('座位 5'));
+  assert.ok(mailTo(sim, GATE).length === 1, '門禁管理人收到待讀卡');
+
+  err(sim.call('reg.readCard', { id, card: '12345678' }, GATE), /核對學生證/);
+  err(sim.call('reg.readCard', { id, card: '1234', identityChecked: true }, GATE), /8 位/);
+  sim.mails.length = 0;
+  ok(sim.call('reg.readCard', { id, card: '0123456700', identityChecked: true }, GATE));
+  assert.ok(mailTo(sim, WORKER)[0].subject.includes('卡機工作'), '錄卡人員收到卡機工作');
+  const tasks = ok(sim.call('task.list', { space: 'Lab0306' }, WORKER)).rows;
+  assert.strictEqual(tasks.length, 1);
+  assert.strictEqual(tasks[0]['卡號'], '01234567');
+  assert.strictEqual(tasks[0]['類型'], '新增卡號');
+
+  sim.mails.length = 0;
+  ok(sim.call('task.done', { id: tasks[0]['工作編號'] }, WORKER));
+  let reg = ok(sim.call('reg.get', { id }, SEC)).reg;
+  assert.strictEqual(reg['狀態'], '使用中');
+  assert.strictEqual(reg['機上卡號'], '01234567');
+  assert.ok(mailTo(sim, 'm1149028@cgu.edu.tw')[0].subject.includes('已開通'));
+  assert.ok(mailTo(sim, OFFICE).length === 1, '物品登記人收到待登記');
+
+  ok(sim.call('item.add', { regId: id, category: 'chair', code: '152' }, OFFICE));
+  ok(sim.call('item.add', { regId: id, category: 'LOCKER', code: '3f-l056' }, OFFICE));
+  err(sim.call('item.add', { regId: id, category: 'CHAIR', code: '152' }, OFFICE), /目前借給/);
+  err(sim.call('item.add', { regId: id, category: 'CHAIR', code: '153' }, GATE), /不是/);
+
+  // 查詢：卡號、物品編號都查得到這個人
+  assert.strictEqual(ok(sim.call('search', { q: '01234567' }, OTHER)).people[0]['學號'], 'M1149028');
+  assert.strictEqual(ok(sim.call('search', { q: '3F-L056' }, OTHER)).people[0].items.length, 2);
+  err(sim.call('search', { q: 'M114' }), /登入/);
+
+  // 總覽
+  const ov = ok(sim.call('overview', { space: 'Lab0306' }, OTHER));
+  assert.strictEqual(ov.rows[0]['借用物品'], 'CHAIR 152、LOCKER 3F-L056');
+
+  // 到期：結束日的次日排程轉待刪卡
+  const end = reg['核准結束日'];
+  sim.mails.length = 0;
+  const report = JSON.parse(sim.run(`JSON.stringify(runDaily_(addDays('${end}', 1)))`));
+  assert.strictEqual(report.expired, 1);
+  reg = ok(sim.call('reg.get', { id }, SEC)).reg;
+  assert.strictEqual(reg['狀態'], '待刪卡');
+  assert.ok(mailTo(sim, OFFICE).some((m) => m.body.includes('CHAIR 152')), '物品登記人收到待收回');
+  const del = ok(sim.call('task.list', { space: 'Lab0306' }, GATE)).rows[0];
+  assert.strictEqual(del['類型'], '刪除卡號');
+  sim.mails.length = 0;
+  ok(sim.call('task.done', { id: del['工作編號'] }, GATE));
+  reg = ok(sim.call('reg.get', { id }, SEC)).reg;
+  assert.strictEqual(reg['狀態'], '已結束');
+  assert.strictEqual(reg['機上卡號'], '');
+  assert.ok(mailTo(sim, 'm1149028@cgu.edu.tw')[0].subject.includes('已停用'));
+
+  // LOG 有記錄
+  const log = ok(sim.call('log.list', { q: id }, SUPER)).rows.map((r) => r['動作']);
+  ['新申請', '簽名表已交齊', '核可', '讀卡', '結束登記'].forEach((a) => assert.ok(log.indexOf(a) !== -1, '缺 LOG：' + a));
+});
+
+test('權限：未指定的承辦不能核可、讀卡；訪客不能查詢', () => {
+  const sim = ready();
+  const id = ok(apply(sim, 'M1000001')).reg['單號'];
+  err(sim.call('reg.uploadScan', { id, mime: 'application/pdf', data: 'JVBERg==' }, OTHER), /不是 Lab0306 的核可人/);
+  err(sim.call('dashboard', {}), /登入/);
+  err(sim.call('reg.get', { id }, 'stranger@gmail.com'), /權限/);
+  err(sim.call('reg.cancel', { id, reason: 'x' }, GATE), /權限/);
+  err(sim.call('admin.save', { Email: 'x@y.z', 等級: 'Admin' }, SEC), /不能設定/);
+  ok(sim.call('admin.save', { Email: 'x@y.z', 等級: 'Staff' }, SEC));
+  // 首頁只列自己負責的待辦
+  const dash = ok(sim.call('dashboard', {}, GATE)).spaces.find((s) => s.code === 'Lab0306');
+  assert.deepStrictEqual(dash.duties, ['門禁管理人']);
+  assert.strictEqual(dash.todo.waitForm.length, 0);
+  const dashSec = ok(sim.call('dashboard', {}, SEC)).spaces.find((s) => s.code === 'Lab0306');
+  assert.strictEqual(dashSec.todo.waitForm.length, 1);
+});
+
+test('申請檢查：不開放的空間、重複申請、機器人', () => {
+  const sim = ready();
+  err(apply(sim, 'M1000001', { '空間': 'Lab0307' }), /不開放/);
+  ok(apply(sim, 'M1000001'));
+  err(apply(sim, 'M1000001'), /處理中的申請/);
+  err(apply(sim, 'M1000002', { _meta: { hp: 'x', elapsed: 30 } }), /無法送出/);
+  err(apply(sim, 'M1000003', { _meta: { hp: '', elapsed: 2 } }), /再按一次/);
+  // 查詢：單號＋手機
+  const reg = sim.rows('DATA', '登記單')[0];
+  const found = ok(sim.call('lookup', { id: reg['單號'], phone: reg['手機'] }));
+  assert.strictEqual(found.reg['狀態英文'], 'Awaiting signed form');
+  assert.ok(found.space.signers.length === 3);
+  err(sim.call('lookup', { id: reg['單號'], phone: '0900000000' }), /找不到/);
+});
+
+test('名額與座位：滿了不能核可，座位不能重複', () => {
+  const sim = ready({ capacity: '2' });
+  activate(sim, 'M1000001', '1', '11111111');
+  const id2 = ok(apply(sim, 'M1000002')).reg['單號'];
+  ok(sim.call('reg.uploadScan', { id: id2, mime: 'image/png', data: 'iVBORw==' }, SEC));
+  ok(sim.call('reg.signed', { id: id2 }, SEC));
+  err(sim.call('reg.approve', { id: id2, seat: '1' }, SEC), /已有人使用/);
+  ok(sim.call('reg.approve', { id: id2, seat: '2' }, SEC));
+  const id3 = ok(apply(sim, 'M1000003')).reg['單號'];
+  ok(sim.call('reg.uploadScan', { id: id3, mime: 'image/png', data: 'iVBORw==' }, SEC));
+  ok(sim.call('reg.signed', { id: id3 }, SEC));
+  err(sim.call('reg.approve', { id: id3, seat: '3' }, SEC), /名額已滿/);
+  // 卡號不能和別人重複
+  err(sim.call('reg.readCard', { id: id2, card: '11111111', identityChecked: true }, GATE), /目前登記在/);
+});
+
+test('換卡：送出就刪舊卡，核可後讀新卡、錄卡，結案換掉卡號', () => {
+  const sim = ready();
+  const id = activate(sim, 'M1000001', '3', '11111111');
+  const reg = sim.rows('DATA', '登記單')[0];
+  sim.mails.length = 0;
+  err(sim.call('change.apply', { '學號': 'M1000001', '手機': '0900000000', '原因': '遺失 Lost', _meta: { elapsed: 30 } }), /找不到/);
+  const chgId = ok(sim.call('change.apply', { '學號': 'm1000001', '手機': reg['手機'], '原因': '遺失 Lost', _meta: { elapsed: 30 } })).change['單號'];
+  assert.match(chgId, /^C/);
+  let tasks = ok(sim.call('task.list', {}, WORKER)).rows;
+  assert.strictEqual(tasks.length, 1);
+  assert.strictEqual(tasks[0]['類型'], '刪除卡號');
+  assert.strictEqual(tasks[0]['卡號'], '11111111');
+  assert.ok(mailTo(sim, WORKER)[0].subject.includes('請優先'));
+  assert.ok(mailTo(sim, SEC).some((m) => m.subject.includes('換卡待核可')));
+  assert.ok(mailTo(sim, reg['Email'].toLowerCase()).length === 1);
+  err(sim.call('change.apply', { '學號': 'M1000001', '原因': '遺失 Lost' }, GATE), /處理中的換卡單/);
+
+  // 舊卡先刪掉（不必等核可）
+  ok(sim.call('task.done', { id: tasks[0]['工作編號'] }, WORKER));
+  assert.strictEqual(sim.rows('DATA', '登記單')[0]['機上卡號'], '');
+  assert.strictEqual(sim.rows('DATA', '登記單')[0]['狀態'], '使用中');
+
+  ok(sim.call('change.approve', { id: chgId }, SEC));
+  err(sim.call('change.readCard', { id: chgId, card: '11111111', identityChecked: true }, GATE), /相同/);
+  ok(sim.call('change.readCard', { id: chgId, card: '22222222', identityChecked: true }, GATE));
+  tasks = ok(sim.call('task.list', {}, WORKER)).rows;
+  assert.strictEqual(tasks.length, 1);
+  assert.strictEqual(tasks[0]['類型'], '新增卡號');
+  sim.mails.length = 0;
+  ok(sim.call('task.done', { id: tasks[0]['工作編號'] }, WORKER));
+  const chg = ok(sim.call('change.get', { id: chgId }, SEC)).change;
+  assert.strictEqual(chg['狀態'], '已完成');
+  const after = sim.rows('DATA', '登記單')[0];
+  assert.strictEqual(after['卡號'], '22222222');
+  assert.strictEqual(after['機上卡號'], '22222222');
+  assert.ok(mailTo(sim, reg['Email'].toLowerCase())[0].subject.includes('新卡'));
+  assert.strictEqual(id, after['單號']);
+});
+
+test('換卡被退件：舊卡維持停用，不會自動加回', () => {
+  const sim = ready();
+  activate(sim, 'M1000001', '3', '11111111');
+  const chgId = ok(sim.call('change.apply', { '學號': 'M1000001', '原因': '毀損 Damaged' }, GATE)).change['單號'];
+  ok(sim.call('change.reject', { id: chgId, reason: '誤報' }, SEC));
+  const tasks = sim.rows('DATA', '卡機工作').filter((t) => t['狀態'] === '待處理');
+  assert.strictEqual(tasks.length, 1);
+  assert.strictEqual(tasks[0]['類型'], '刪除卡號');
+});
+
+test('取消：待錄卡的單取消會一併取消新增卡號工作並作廢', () => {
+  const sim = ready();
+  const id = ok(apply(sim, 'M1000001')).reg['單號'];
+  ok(sim.call('reg.uploadScan', { id, mime: 'image/png', data: 'iVBORw==' }, SEC));
+  ok(sim.call('reg.signed', { id }, SEC));
+  ok(sim.call('reg.approve', { id, seat: '1' }, SEC));
+  ok(sim.call('reg.readCard', { id, card: '11111111', identityChecked: true }, GATE));
+  ok(sim.call('reg.cancel', { id, reason: '學生放棄' }, SEC));
+  assert.strictEqual(sim.rows('DATA', '登記單')[0]['狀態'], '已作廢');
+  assert.strictEqual(sim.rows('DATA', '卡機工作')[0]['狀態'], '已取消');
+});
+
+test('提前結束：使用中轉待刪卡；改結束日不能超過最長期間', () => {
+  const sim = ready();
+  const id = activate(sim, 'M1000001', '3', '11111111');
+  err(sim.call('reg.setEnd', { id, end: sim.run(`addMonthsInclusive('${sim.today}', 7)`) }, SEC), /最長 6 個月/);
+  ok(sim.call('reg.setEnd', { id, end: sim.run(`addDays('${sim.today}', 30)`) }, SEC));
+  err(sim.call('reg.end', { id, reason: '畢業' }, WORKER), /不是/);
+  ok(sim.call('reg.end', { id, reason: '畢業' }, GATE));
+  assert.strictEqual(sim.rows('DATA', '登記單')[0]['狀態'], '待刪卡');
+});
+
+test('每日排程：逾期未交作廢、到期前提醒一次、9 年後遮蔽個資', () => {
+  const sim = ready();
+  const id1 = ok(apply(sim, 'M1000001')).reg['單號'];
+  const id2 = activate(sim, 'M1000002', '2', '22222222');
+  const end = sim.rows('DATA', '登記單').find((r) => r['單號'] === id2)['核准結束日'];
+  sim.mails.length = 0;
+  // 簽名表期限（14 天）過後
+  let report = JSON.parse(sim.run(`JSON.stringify(runDaily_(addDays('${sim.today}', 15)))`));
+  assert.strictEqual(report.voided, 1);
+  assert.strictEqual(sim.rows('DATA', '登記單').find((r) => r['單號'] === id1)['狀態'], '已作廢');
+  // 結束日前 14 天提醒，只寄一次
+  report = JSON.parse(sim.run(`JSON.stringify(runDaily_(addDays('${end}', -10)))`));
+  assert.strictEqual(report.reminded, 1);
+  report = JSON.parse(sim.run(`JSON.stringify(runDaily_(addDays('${end}', -9)))`));
+  assert.strictEqual(report.reminded, 0);
+  // 9 年後遮蔽作廢的那張
+  const id3 = ok(apply(sim, 'M1000003')).reg['單號'];
+  ok(sim.call('reg.uploadScan', { id: id3, mime: 'image/png', data: 'iVBORw==' }, SEC));
+  ok(sim.call('reg.signed', { id: id3 }, SEC));
+  sim.mails.length = 0;
+  sim.patch('DATA', '登記單', '單號', id1, { '終止時間': '2015-01-01 10:00:00' });
+  report = JSON.parse(sim.run(`JSON.stringify(runDaily_('${sim.today}'))`));
+  assert.strictEqual(report.masked, 1);
+  const masked = sim.rows('DATA', '登記單').find((r) => r['單號'] === id1);
+  assert.strictEqual(masked['姓名'], '（已遮蔽）');
+  assert.strictEqual(masked['已遮蔽'], '是');
+  assert.strictEqual(masked['空間'], 'Lab0306');
+  assert.strictEqual(report.digests, 1, '有待辦就寄彙整（只寄給有待辦的核可人）');
+  assert.ok(mailTo(sim, SEC).some((m) => m.subject.includes('待辦彙整') && m.body.includes(id3)));
+});
+
+test('舊表複製：先預覽，只複製座位 1～24 沒刪除線的，重跑不重複', () => {
+  const sim = ready();
+  const H = ['Seat No', 'ID', 'Name', 'Advisor', 'CARD ID Number', 'RSVP status', 'Notes', '學生email', '國籍', '身分', '入學', '備註', '桌子', '椅子', 'Locker'];
+  const id = sim.legacySheet('Lab0306', [H,
+    [1, 'M1149028', '王小明', '張賢宗', 1234567, 'Accepted', '', 'M1149028@cgu.edu.tw', 'TW', '碩士', '115-1', '延長線269', 328, 152, '3F-L056'],
+    [2, 'M1149029', '李小華', '張賢宗', 22222222, 'Accepted', '', '', 'TW', '碩士', '', '', '', '', ''],
+    [3, 'M1149030', '陳離開', '張賢宗', 33333333, 'Accepted', '', '', 'TW', '碩士', '', '', '', '', ''],
+    ['Z', 'ADMIN', '管理員', '', 44444444, '', '管理員', '', '', '', '', '', '', '', ''],
+  ], [4]);
+  sim.run(`setLegacySheetId('${id}')`);
+  err(sim.call('migrate.preview', { space: 'Lab0306' }, SEC), /權限/);
+  const pre = ok(sim.call('migrate.preview', { space: 'Lab0306' }, SUPER));
+  assert.strictEqual(pre.include, 2);
+  assert.deepStrictEqual(pre.rows.filter((x) => !x.include).map((x) => x.reason), ['有刪除線', '座位不是 1～24 的編號']);
+  assert.strictEqual(sim.rows('DATA', '登記單').length, 0, '預覽不寫入');
+  const res = ok(sim.call('migrate.commit', { space: 'Lab0306' }, SUPER));
+  assert.strictEqual(res.created, 2);
+  assert.strictEqual(res.items, 4);
+  const regs = sim.rows('DATA', '登記單');
+  assert.strictEqual(regs[0]['狀態'], '使用中');
+  assert.strictEqual(regs[0]['卡號'], '01234567');
+  assert.match(regs[0]['單號'], /^M/);
+  assert.strictEqual(ok(sim.call('migrate.commit', { space: 'Lab0306' }, SUPER)).created, 0, '重跑不重複');
+  assert.strictEqual(ok(sim.call('migrate.preview', { space: 'Lab0306' }, SUPER)).already, 2);
+  // 複製來的沒有結束日，不會自動到期；補結束日要填起訖
+  const report = JSON.parse(sim.run(`JSON.stringify(runDaily_(addDays('${sim.today}', 400)))`));
+  assert.strictEqual(report.expired, 0);
+  ok(sim.call('reg.setEnd', { id: regs[0]['單號'], end: sim.run(`addDays('${sim.today}', 60)`) }, SEC));
+  // 舊表沒有被改
+  assert.strictEqual(sim.files[id]._sheets.find((s) => s._name === 'Lab0306')._data[1][1], 'M1149028');
+});
+
+test('空間設定：新增空間、人數上限不能多於座位數、Staff 不能改', () => {
+  const sim = ready();
+  err(sim.call('space.save', { isNew: true, space: { '空間代碼': 'Lab0501', '名稱': '五樓', '開放申請': '是', '人數上限': '5', '座位編號': '1-3' } }, SUPER), /不能多於座位數/);
+  ok(sim.call('space.save', { isNew: true, space: { '空間代碼': 'Lab0501', '名稱': '五樓', '開放申請': '是', '人數上限': '3', '座位編號': '1-3', '最長使用月數': '12' } }, SEC));
+  err(sim.call('space.save', { isNew: false, space: { '空間代碼': 'Lab0501', '名稱': 'x', '開放申請': '是', '人數上限': '1' } }, GATE), /權限/);
+  const pub = ok(sim.call('public.init', {})).spaces.find((s) => s.code === 'Lab0501');
+  assert.strictEqual(pub.maxMonths, 12);
+  assert.strictEqual(pub.signers.length, 3);
+});
