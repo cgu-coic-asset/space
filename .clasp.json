@@ -1,0 +1,30 @@
+{
+  "scriptId": "1XwTNToPXymI02nWYU1aUYG7FVvGo2NQ2jQgqs14lT_zu23Bv8K9Oe7yG",
+  "rootDir": "gas",
+  "scriptExtensions": [
+    ".js",
+    ".gs"
+  ],
+  "htmlExtensions": [
+    ".html"
+  ],
+  "jsonExtensions": [
+    ".json"
+  ],
+  "filePushOrder": [
+    "gas/shared_errors.js",
+    "gas/shared_dates.js",
+    "gas/shared_space.js",
+    "gas/shared_auth.js",
+    "gas/shared_reg.js",
+    "gas/shared_task.js",
+    "gas/shared_change.js",
+    "gas/shared_items.js",
+    "gas/shared_mail.js",
+    "gas/shared_migrate.js",
+    "gas/shared_record.js",
+    "gas/Schema.js",
+    "gas/Config.js"
+  ],
+  "skipSubdirectories": false
+}

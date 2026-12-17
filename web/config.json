@@ -1,5 +1,5 @@
 {
-  "apiUrl": "（部署後填 Apps Script /exec 網址）",
+  "apiUrl": "https://script.google.com/macros/s/AKfycbyDf7oeBINQe0RxBi2ppfbgmwPcJhJadre1zotLbIUelJTV6RT3CP2DXpbOyuOhW5Mtrg/exec",
   "clientId": "807576907591-mcm8pl3h5q3jvvmht7fvtahvmoe63eaq.apps.googleusercontent.com",
   "siteUrl": "https://cgu-coic-asset.github.io/space/"
 }

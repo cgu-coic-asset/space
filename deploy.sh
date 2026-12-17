@@ -4,7 +4,7 @@
 # 第一次部署前：照 docs/部署步驟.md 建立 Apps Script 專案、.clasp.json，並把部署 ID 填在下面。
 set -e
 cd "$(dirname "$0")"
-DEPLOYMENT_ID=${DEPLOYMENT_ID:-}
+DEPLOYMENT_ID=${DEPLOYMENT_ID:-AKfycbyDf7oeBINQe0RxBi2ppfbgmwPcJhJadre1zotLbIUelJTV6RT3CP2DXpbOyuOhW5Mtrg}
 
 # 1. 規則單元測試＋模擬器上的完整流程測試
 node --test shared/*.test.js tools/*.test.js
