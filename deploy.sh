@@ -9,14 +9,17 @@ DEPLOYMENT_ID=${DEPLOYMENT_ID:-AKfycbwMOGqLve-JeRNlwpYx7ZnlcVpLmT7qAs_Ouv2XfmmYd
 # 1. 規則單元測試＋模擬器上的完整流程測試
 node --test shared/*.test.js tools/*.test.js
 
-# 2. 把 shared/ 複製進 gas/（檔名加 shared_ 前綴，不進 git）
+# 2. 組管理者說明（本機 manual/ → gas/Manual.html，不進 git）
+node tools/build-manual.js
+
+# 3. 把 shared/ 複製進 gas/（檔名加 shared_ 前綴，不進 git）
 rm -f gas/shared_*.js
 for f in shared/*.js; do
   case "$f" in *.test.js) continue ;; esac
   cp "$f" "gas/shared_$(basename "$f")"
 done
 
-# 3. 推送並更新部署
+# 4. 推送並更新部署
 clasp push --force
 if [ -z "$DEPLOYMENT_ID" ]; then
   echo "還沒填 DEPLOYMENT_ID：第一次請在 Apps Script 編輯器「部署 → 新增部署作業 → 網頁應用程式」，再把部署 ID 填進 deploy.sh"

@@ -27,3 +27,8 @@ gas/shared_*.js
 # 例外：使用說明的截圖與範例簽名表（全部是本機模擬的虛構資料，由 tools/guide-shots.js 產生）
 !web/guide/img/*.png
 !web/guide/img/*.pdf
+
+# 管理者說明：原稿與截圖只在本機（每日備份會備到）與 Apps Script，不進公開 repo。
+# tools/build-manual.js 把 manual/ 組成 gas/Manual.html（圖片內嵌），deploy.sh 推到 Apps Script，登入的管理者才拿得到。
+manual/
+gas/Manual.html

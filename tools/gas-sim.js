@@ -155,6 +155,11 @@ function createSim(opts) {
     ScriptApp: { getProjectTriggers: () => [] },
     ContentService: { createTextOutput: (t) => ({ setMimeType: () => t }), MimeType: { JSON: 'json' } },
     UrlFetchApp: { fetch: () => { throw new Error('模擬器不連網'); } },
+    HtmlService: { createHtmlOutputFromFile: (name) => {
+      const f = path.join(ROOT, 'gas', name + '.html');
+      if (!fs.existsSync(f)) throw new Error('沒有 ' + name + '.html');
+      return { getContent: () => fs.readFileSync(f, 'utf8') };
+    } },
   };
   vm.createContext(sandbox);
   const load = (file) => vm.runInContext(fs.readFileSync(file, 'utf8'), sandbox, { filename: file });

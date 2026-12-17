@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>使用說明 Guide｜空間門禁申請系統</title>
+<title>申請人使用說明 Applicant Guide｜空間門禁申請系統</title>
 <link rel="icon" href="../cgu-logo.png">
 <link rel="stylesheet" href="../app.css">
 <style>
@@ -51,8 +51,8 @@
 
 <main class="guide">
   <h1><span class="zh">空間門禁申請系統 使用說明</span><span class="en">Space Access System – User Guide</span></h1>
-  <p class="zh">長庚大學智慧運算學院研究空間（目前開放 Lab0306）的門禁申請、核可、讀卡錄卡、借用登記都在這套系統處理。本說明分成兩部分：<strong>申請者</strong>要看的使用規定與使用方法，以及<strong>各管理角色</strong>的操作。畫面都是用模擬資料實際操作的截圖。</p>
-  <p class="en">This system handles access applications, approval, card setup and equipment loans for the research spaces of the College of Intelligent Computing, Chang Gung University (currently Lab0306). The guide has two parts: <strong>rules and how-to for applicants</strong>, and <strong>tasks for each staff role</strong>. All screenshots were taken from a simulated run with fictitious data.</p>
+  <p class="zh">長庚大學智慧運算學院研究空間（目前開放 Lab0306）的門禁申請、核可、讀卡錄卡、借用登記都在這套系統處理。這份說明給申請人看：使用規定、申請步驟、查詢與換卡。畫面都是用模擬資料實際操作的截圖。</p>
+  <p class="en">This system handles access applications, approval, card setup and equipment loans for the research spaces of the College of Intelligent Computing, Chang Gung University (currently Lab0306). This guide is for applicants: rules, how to apply, status and card replacement. All screenshots were taken from a simulated run with fictitious data.</p>
   <p class="notice small"><span class="zh">網址：<a href="../">https://cgu-coic-asset.github.io/space/</a>　天數、月數等規則以系統設定為準，本說明寫的是預設值。</span><span class="en">Website: <a href="../">https://cgu-coic-asset.github.io/space/</a> — numbers of days and months below are the default settings and may be adjusted by the office.</span></p>
 
   <nav class="card no-print" aria-label="目錄 Contents">
@@ -62,12 +62,6 @@
       <li><a href="#rules"><span class="zh">申請者：使用規定</span><span class="en">Applicants: rules</span></a></li>
       <li><a href="#howto"><span class="zh">申請者：使用方法</span><span class="en">Applicants: step by step</span></a></li>
       <li><a href="#more"><span class="zh">查詢、換卡、使用確認</span><span class="en">Status, card replacement, usage check</span></a></li>
-      <li><a href="#roles"><span class="zh">管理角色一覽</span><span class="en">Staff roles</span></a></li>
-      <li><a href="#approver"><span class="zh">核可人（系秘）</span><span class="en">Approver (department secretary)</span></a></li>
-      <li><a href="#gate"><span class="zh">門禁管理人</span><span class="en">Access manager</span></a></li>
-      <li><a href="#recorder"><span class="zh">錄卡人員</span><span class="en">Card recorder</span></a></li>
-      <li><a href="#items"><span class="zh">物品登記人</span><span class="en">Equipment registrar</span></a></li>
-      <li><a href="#admin"><span class="zh">Admin、Super：設定與查詢</span><span class="en">Admin and Super: settings and search</span></a></li>
       <li><a href="#forms"><span class="zh">產生的表單與通知信</span><span class="en">Generated form and emails</span></a></li>
       <li><a href="#faq"><span class="zh">常見問題</span><span class="en">FAQ</span></a></li>
     </ol>
@@ -205,84 +199,6 @@
   <p class="en">The email on the 1st of each month contains a link. Open it and choose “I am still using it” or “I no longer need it – release my seat”. No login needed.</p>
   <figure class="shot"><img class="zh" src="img/a8-confirm-zh.png" alt="使用確認頁" loading="lazy"><img class="en" src="img/a8-confirm-en.png" alt="Usage confirmation page" loading="lazy"></figure>
 
-  <!-- ===================================================== 角色 -->
-  <h2 id="roles"><span class="zh">管理角色一覽</span><span class="en">Staff roles</span></h2>
-  <p class="zh">管理者用學院登記的 Google 帳號登入（右上角）。<strong>管理頁只有中文</strong>。每個空間各自指定下面四種負責人（主要＋代理人，收同樣的通知）；Admin、Super 不必指定也都能做。</p>
-  <p class="en">Staff sign in with their registered Google account (top right). <strong>Staff pages are in Chinese only.</strong> Each space has four kinds of responsible staff (primary and deputies receive the same notices); Admin and Super can do everything.</p>
-  <div class="table-wrap"><table class="roles">
-    <thead><tr><th><span class="zh">角色</span><span class="en">Role</span></th><th><span class="zh">做什麼</span><span class="en">Tasks</span></th><th><span class="zh">收到的通知</span><span class="en">Notices</span></th></tr></thead>
-    <tbody>
-      <tr><td data-label="角色"><span class="zh">核可人（系秘）</span><span class="en">Approver (secretary)</span></td><td data-label="做什麼"><span class="zh">上傳簽名表、勾已交齊、依候補排序核可、指定座位、退件、調整排序、核可換卡、改學號</span><span class="en">Upload signed form, mark received, approve in waiting-list order, assign seat, reject, reorder, approve card replacement, update student ID</span></td><td data-label="通知"><span class="zh">新申請、待核可、換卡、發放與排序變動、隔日情況報告</span><span class="en">New applications, pending approvals, card replacements, issuance and order changes, next-day status report</span></td></tr>
-      <tr><td data-label="角色"><span class="zh">門禁管理人</span><span class="en">Access manager</span></td><td data-label="做什麼"><span class="zh">核對學生證、讀入卡片內碼、提前結束；也可以完成卡機工作</span><span class="en">Check ID, read card number, end early; can also complete card-reader tasks</span></td><td data-label="通知"><span class="zh">待讀卡、卡機工作、發放與排序變動、隔日情況報告</span><span class="en">Cards to read, card-reader tasks, issuance and order changes, status report</span></td></tr>
-      <tr><td data-label="角色"><span class="zh">錄卡人員（可為工讀生）</span><span class="en">Card recorder (may be a student worker)</span></td><td data-label="做什麼"><span class="zh">照「卡機工作」清單到卡機新增或刪除卡號，按完成</span><span class="en">Add or remove card numbers on the door reader from the task list, then mark done</span></td><td data-label="通知"><span class="zh">卡機工作（刪卡標「請優先」）</span><span class="en">Card-reader tasks (removals marked urgent)</span></td></tr>
-      <tr><td data-label="角色"><span class="zh">物品登記人</span><span class="en">Equipment registrar</span></td><td data-label="做什麼"><span class="zh">登記借出椅子、Locker 等，收回時按已歸還</span><span class="en">Register chairs, lockers etc. lent out; mark returned</span></td><td data-label="通知"><span class="zh">剛開通待登記、到期待收回</span><span class="en">Newly activated, items to collect</span></td></tr>
-      <tr><td data-label="角色">Admin</td><td data-label="做什麼"><span class="zh">以上全部，加上取消單子、空間設定、系統設定、新增 Staff 帳號</span><span class="en">All of the above, plus cancel, space and system settings, add Staff accounts</span></td><td data-label="通知"><span class="zh">負責人沒指定時收全部通知</span><span class="en">All notices when no one is assigned</span></td></tr>
-      <tr><td data-label="角色">Super</td><td data-label="做什麼"><span class="zh">全部，加上管理 Admin 帳號、舊表複製、查看 LOG</span><span class="en">Everything, plus Admin accounts, legacy-sheet import, audit log</span></td><td data-label="通知">—</td></tr>
-    </tbody>
-  </table></div>
-  <p class="zh small muted">所有人登入後都能用「查詢」找任何人的登記、卡號與借用紀錄；每個動作都記在 LOG。</p>
-  <p class="en small muted">Every signed-in staff member can search anyone's registrations, cards and loans. Every action is logged.</p>
-
-  <h2 id="approver"><span class="zh">核可人（系秘）</span><span class="en">Approver (department secretary)</span></h2>
-  <h3><span class="zh">管理首頁：只列你要處理的事</span><span class="en">Dashboard: only what you need to do</span></h3>
-  <figure class="shot"><img src="img/b1-dashboard.png" alt="管理首頁 Dashboard" loading="lazy"><figcaption><span class="zh">每個空間顯示名額、各狀態張數、使用確認統計，以及候補排序與待辦。</span><span class="en">Each space shows capacity, counts by status, usage-check results, the waiting list and your to-dos.</span></figcaption></figure>
-  <h3><span class="zh">收到簽名表：上傳掃描檔、按「簽名表已交齊」</span><span class="en">Signed form received: upload scan, mark received</span></h3>
-  <figure class="shot"><img src="img/b2-signed.png" alt="上傳簽名表 Upload signed form" loading="lazy"><figcaption><span class="zh">一定要先上傳掃描檔（PDF、JPG、PNG）才能按已交齊；按了之後排入候補，申請人收到信。</span><span class="en">A scan (PDF/JPG/PNG) must be uploaded first. The applicant is then placed on the waiting list and emailed.</span></figcaption></figure>
-  <h3><span class="zh">核可：依候補排序、指定座位</span><span class="en">Approve in order and assign a seat</span></h3>
-  <figure class="shot"><img src="img/b3-approve.png" alt="核可 Approve" loading="lazy"><figcaption><span class="zh">只能核可候補第一位；名額滿了不能核可。座位預設第一個空位，可以改。核可後申請人與門禁管理人都會收到信。</span><span class="en">Only the first person on the waiting list can be approved, and only if there is a place. The first free seat is suggested. The applicant and the access manager are emailed.</span></figcaption></figure>
-  <h3><span class="zh">候補排序與調整（例：臨時人員急需）</span><span class="en">Waiting list and reordering (e.g. urgent temporary staff)</span></h3>
-  <div class="two">
-    <figure class="shot"><img src="img/b4-queue.png" alt="候補排序 Waiting list" loading="lazy"><figcaption><span class="zh">依順位分段，同一順位依交齊先後。</span><span class="en">Grouped by priority, then by hand-in order.</span></figcaption></figure>
-    <figure class="shot"><img src="img/b5-move-dialog.png" alt="調整排序要填原因 Reason required" loading="lazy"><figcaption><span class="zh">調整排序一定要填原因，會即時通知所有管理者並記在 LOG；申請人看不到名次。</span><span class="en">A reason is required; all managers are notified and it is logged. Applicants never see their position.</span></figcaption></figure>
-  </div>
-  <figure class="shot"><img src="img/b6-queue-moved.png" alt="調整後的排序 After reordering" loading="lazy"><figcaption><span class="zh">調整後，原因顯示在名單上。</span><span class="en">The reason is shown on the list.</span></figcaption></figure>
-  <h3><span class="zh">換卡核可（不用簽名表）</span><span class="en">Approve a card replacement (no form)</span></h3>
-  <figure class="shot"><img src="img/f1-change-approve.png" alt="換卡核可 Card replacement approval" loading="lazy"><figcaption><span class="zh">申請人送出時舊卡的刪除工作已經產生；確認仍在有效期內就按核可。</span><span class="en">Removal of the old card was already queued when the request came in; approve if the person is still within their period.</span></figcaption></figure>
-
-  <h2 id="gate"><span class="zh">門禁管理人</span><span class="en">Access manager</span></h2>
-  <p class="zh">學生帶學生證來時，打開他的登記單（首頁「待讀卡」或查詢學號），<strong>核對是本人</strong>後勾選，用讀卡機刷卡（游標會在卡號欄，讀卡機當鍵盤輸入），按「讀入並通知錄卡」。核可後 7 天沒來的系統會自動作廢。</p>
-  <p class="en">When the student comes, open their registration (“待讀卡” on the dashboard or search by ID), <strong>check their identity</strong>, tick the box, swipe the card on the reader (it types into the card field), then submit. Registrations not read within 7 days are voided automatically.</p>
-  <figure class="shot"><img src="img/c1-readcard.png" alt="讀卡 Read card" loading="lazy"></figure>
-  <figure class="shot"><img src="img/f2-change-read.png" alt="換卡讀新卡 Read new card" loading="lazy"><figcaption><span class="zh">換卡時一樣：核對本人、讀新卡。</span><span class="en">Card replacement works the same way.</span></figcaption></figure>
-
-  <h2 id="recorder"><span class="zh">錄卡人員</span><span class="en">Card recorder</span></h2>
-  <p class="zh">打開「卡機工作」，照清單到卡機上新增或刪除卡號，做完按「已在卡機完成」。<strong>刪除卡號排在最前面，請優先處理</strong>（遺失、到期、離開）。新增完成後，申請人會自動收到開通信。</p>
-  <p class="en">Open “卡機工作” (card-reader tasks), add or remove the card numbers on the door reader, then click “已在卡機完成” (done). <strong>Removals are listed first – handle them first.</strong> The applicant is emailed automatically when the card is added.</p>
-  <figure class="shot"><img src="img/d1-tasks.png" alt="卡機工作 Card-reader tasks" loading="lazy"></figure>
-  <p class="zh"><strong>列印清單、批次完成</strong>：待刪除、待新增各有「列印清單」，列出內碼、姓名、學號、座位。拿著清單到卡機一筆一筆輸入內碼，全部做完回系統按「全部已刪除完畢」或「全部已設定完畢」。也可以單筆按「已在卡機完成」。</p>
-  <p class="en"><strong>Printed list and batch completion</strong>: print the removal or addition list (code, name, ID, seat), enter the codes on the reader one by one, then click “全部已刪除完畢” / “全部已設定完畢” to complete them all. Single tasks can also be completed one at a time.</p>
-  <p class="zh"><strong>刷不進去</strong>：申請人可以在查詢頁按「門禁卡刷不進去？」，或你在登記單按「重新設定（再顯示一次）」，系統會再排一筆同內碼的新增工作，再到卡機設一次就好。</p>
-  <p class="en"><strong>Card not working</strong>: the applicant can report it on the status page, or you can click “重新設定（再顯示一次）” on the registration. A new add task with the same code is queued; set it on the reader again.</p>
-  <p class="zh"><strong>「需先補內碼」的刪除工作</strong>（多半是舊表複製來、系統沒有內碼的人）：卡機要用內碼才刪得掉，所以錄卡人員不能直接做。門禁管理人或 Admin 按「補內碼」（請學生帶學生證來讀卡，或從舊紀錄查），補好後才會出現在清單上讓你到卡機刪除。確定這個人從沒設過卡時，只有 Admin 能取消這筆工作並寫原因。</p>
-  <p class="en"><strong>Removal tasks marked “需先補內碼” (code needed)</strong>, usually people imported from the old sheet: the reader can only delete by code, so the access manager or an Admin first fills in the code (by reading the student's card or from old records). Only then can the recorder delete it on the reader. If the person never had a card set up, only an Admin can cancel the task, with a reason.</p>
-  <figure class="shot narrow"><img src="img/d2-done-dialog.png" alt="確認完成 Confirm done" loading="lazy"></figure>
-
-  <h2 id="items"><span class="zh">物品登記人</span><span class="en">Equipment registrar</span></h2>
-  <p class="zh">學生來借時，打開他的登記單，選類別、輸入編號（例 3F-L012、152），按「登記借出」；收回時按「已歸還」。同一件不能同時借兩人。到期或提前結束時，首頁與通知會列出待收回的物品。</p>
-  <p class="en">Open the student's registration, choose the category, enter the item number (e.g. 3F-L012, 152) and click “登記借出” (lend). Click “已歸還” when returned. An item cannot be lent to two people. Items to collect are listed when access ends.</p>
-  <figure class="shot"><img src="img/e1-items.png" alt="借用物品 Borrowed items" loading="lazy"></figure>
-
-  <h2 id="admin"><span class="zh">Admin、Super：設定與查詢</span><span class="en">Admin and Super: settings and search</span></h2>
-  <h3><span class="zh">查詢任何人</span><span class="en">Search anyone</span></h3>
-  <figure class="shot"><img src="img/g1-search.png" alt="查詢 Search" loading="lazy"><figcaption><span class="zh">學號（含舊學號、臨時編號）、姓名、卡號（含舊卡）、座位、物品編號、單號、Email 都能查。</span><span class="en">Search by student ID (including old/temporary IDs), name, card (including old cards), seat, item number, application No. or email.</span></figcaption></figure>
-  <h3><span class="zh">使用中名單（可匯出 CSV）</span><span class="en">Current users (CSV export)</span></h3>
-  <figure class="shot"><img src="img/g2-overview.png" alt="使用中名單 Current users" loading="lazy"></figure>
-  <h3><span class="zh">空間設定</span><span class="en">Space settings</span></h3>
-  <p class="zh">每個空間可以設定開放與否、人數上限、座位編號、期間上限、簽名欄、使用規範、聯絡方式、報到與開通說明，以及四種負責人。新增教室只要新增一筆空間。</p>
-  <p class="en">Each space has its own open/closed flag, capacity, seats, maximum periods, signature boxes, terms, contact, check-in and activation notes, and the four kinds of responsible staff. Add a classroom by adding a space.</p>
-  <div class="two"><figure class="shot"><img src="img/g3-spaces.png" alt="空間清單 Spaces" loading="lazy"></figure>
-    <figure class="shot"><img src="img/g4-space-edit.png" alt="空間設定 Space settings" loading="lazy"></figure></div>
-  <h3><span class="zh">系統設定、身分順位、帳號</span><span class="en">System settings, priority by identity, accounts</span></h3>
-  <p class="zh">系統設定可調整各種天數、月數與自動延長開關；身分順位一行一個身分，數字越小越前面（1 用研究生規則，2 以上用交換生及其他規則）；帳號頁新增 Admin（只有 Super 可以）或 Staff。</p>
-  <p class="en">System settings hold the day and month limits and auto-extension switches. Priority by identity: one line per identity, smaller numbers first (1 uses the graduate rules, 2+ the exchange/other rules). Accounts: add Admin (Super only) or Staff.</p>
-  <div class="two"><figure class="shot"><img src="img/g5-settings.png" alt="系統設定 System settings" loading="lazy"></figure>
-    <figure class="shot"><img src="img/g6-accounts.png" alt="帳號 Accounts" loading="lazy"></figure></div>
-  <h3><span class="zh">補／改卡號、直接修改</span><span class="en">Add or correct a card number; direct edit</span></h3>
-  <p class="zh">舊表複製來沒有卡號、卡號打錯、或已申請還沒過卡的人，Admin、Super 可在登記單按「補／改卡號」（內碼輸入兩次核對）：選「卡機上已經是這個卡號」只更正紀錄，或「要到卡機上設定」產生新增工作；舊卡號可要求從卡機刪除。首頁會列出「使用中但沒有卡號」的人。Super 另有「直接修改」，不經流程改資料，要填原因並記 LOG。</p>
-  <p class="en">For people with a missing or wrong card number (e.g. imported from the old sheet) or approved but not yet set up, Admin and Super use “補／改卡號” on the registration: either correct the record only (the card is already on the reader) or queue a card-reader task; the old card can be queued for removal. The dashboard lists active registrations with no card. Super can also edit records directly, with a reason that is logged.</p>
-  <p class="zh small muted">Super 另有「舊表複製」（從舊門禁試算表只讀、只複製已發卡的人，先預覽再複製）與「LOG」。</p>
-  <p class="en small muted">Super also has the legacy-sheet import (read-only, preview first) and the audit log.</p>
-
   <!-- ===================================================== 表單與通知信 -->
   <h2 id="forms"><span class="zh">產生的表單與通知信</span><span class="en">Generated form and emails</span></h2>
   <h3><span class="zh">簽名表（A4 一頁、中英對照）</span><span class="en">Signature form (one A4 page, bilingual)</span></h3>
@@ -337,9 +253,6 @@
     formFull: ['簽名表交齊、滿員候補（寄給申請人，英文）', 'Form received, on waiting list (to applicant, English)'],
     opened: ['門禁已開通（寄給申請人）', 'Access activated (to applicant)'],
     confirm: ['每月使用確認（寄給申請人）', 'Monthly usage check (to applicant)'],
-    tasks: ['卡機工作（寄給門禁管理人、錄卡人員）', 'Card-reader task (to staff)'],
-    watch: ['候補排序調整（寄給核可人、門禁管理人、Admin）', 'Waiting-list reordered (to managers)'],
-    change: ['換卡待核可（寄給核可人）', 'Card replacement to approve (to approver)'],
     approved: ['換卡已核可（寄給申請人）', 'Card replacement approved (to applicant)'],
   };
   const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

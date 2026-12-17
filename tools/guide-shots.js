@@ -10,6 +10,8 @@ const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'web', 'guide', 'img');
+// 管理者畫面（b、c、d、e、f、g 開頭）存到 manual/img：不放公開網站，只進管理者說明
+const STAFF = path.join(ROOT, 'manual', 'img');
 const PORT = 8791;
 const B = 'http://localhost:' + PORT + '/';
 const SEC = 'sec@example.edu', GATE = 'gate@example.edu', WORKER = 'worker@example.edu', OFFICE = 'office@example.edu', SUPER = 'super@example.edu';
@@ -21,6 +23,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
+  fs.mkdirSync(STAFF, { recursive: true });
   const server = spawn(process.execPath, [path.join(__dirname, 'dev-server.js'), String(PORT), '--demo'], { stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { await fetch(B + 'config.json'); break; } catch (e) { await sleep(200); } }
   const browser = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch());
@@ -42,7 +45,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   };
   const shot = async (name, sel, opts) => {
     const o = opts || {};
-    const file = path.join(OUT, name + '.png');
+    const file = path.join(/^[b-g]\d/.test(name) ? STAFF : OUT, name + '.png');
     if (sel) await page.locator(sel).first().screenshot({ path: file });
     else await page.screenshot({ path: file, fullPage: !!o.full });
     console.log('  ' + name);

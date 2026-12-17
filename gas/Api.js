@@ -24,6 +24,7 @@ function actions_() {
     // 管理：查詢與清單
     'dashboard': { perm: 'manage.view', handler: dashboard_ },
     'search': { perm: 'manage.view', handler: search_ },
+    'manual.get': { perm: 'manage.view', handler: manualGet_ },
     'overview': { perm: 'manage.view', handler: overview_ },
     'reg.list': { perm: 'manage.view', handler: regList_ },
     'reg.get': { perm: 'manage.view', handler: regGet_ },

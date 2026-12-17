@@ -751,3 +751,14 @@ test('直接修改（只限 Super）：要填原因，格式檢查，前後值�
   const log = ok(sim.call('log.list', { q: id }, SUPER)).rows.find((x) => x['動作'] === '直接修改');
   assert.ok(log && log['原因'] === '依紙本更正' && log['改後'].includes('33334444'));
 });
+
+test('管理者說明只給登入的管理者', () => {
+  const sim = ready();
+  err(sim.call('manual.get', {}), /登入/);
+  err(sim.call('manual.get', {}, 'stranger@example.edu'), /權限/);
+  const fs = require('fs');
+  const has = fs.existsSync(require('path').join(__dirname, '..', 'gas', 'Manual.html'));
+  const r = sim.call('manual.get', {}, WORKER);
+  if (has) assert.ok(r.ok && r.data.html.includes('管理者使用說明'));
+  else assert.match(r.error.message, /還沒放上來/);
+});

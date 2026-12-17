@@ -97,7 +97,9 @@ http.createServer((req, res) => {
     res.end(JSON.stringify(sim.mails, null, 2));
     return;
   }
-  const file = url.indexOf('/shared/') === 0 ? path.join(ROOT, url) : path.join(ROOT, 'web', url === '/' ? 'index.html' : url);
+  let file = url.indexOf('/shared/') === 0 ? path.join(ROOT, url) : path.join(ROOT, 'web', url === '/' ? 'index.html' : url);
+  // 資料夾網址（例 /guide/）給裡面的 index.html，同 GitHub Pages
+  if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
   if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end('not found'); return; }
   res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
   fs.createReadStream(file).pipe(res);

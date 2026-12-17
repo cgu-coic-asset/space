@@ -23,28 +23,10 @@
     "body": "Alex Lin 您好：\n您的「臨時研究空間 Lab0306」門禁已開通，座位編號 4，可使用到 2027-06-16。\n需要椅子或 Locker，請到系辦公室登記借用。\n\n需要椅子或 Locker，請到 10 樓系辦登記。\n\n聯絡：space-office@example.edu　(03)211-8800 分機 2503\n\n本信由系統自動寄出，請勿直接回覆。",
     "name": "空間門禁申請系統"
   },
-  "tasks": {
-    "to": "gate@example.edu,worker@example.edu",
-    "subject": "[門禁] 臨時研究空間 Lab0306 卡機工作 1 筆",
-    "body": "臨時研究空間 Lab0306 的卡機有新的工作，請到卡機上設定，完成後在系統按「完成」：\n・新增卡號　卡號 10002002　陳大文（M1149003）　座位 3\n\n處理：https://cgu-coic-asset.github.io/space/#/tasks\n\n本信由空間門禁申請系統自動寄出。",
-    "name": "空間門禁申請系統"
-  },
   "confirm": {
     "to": "m1149004@example.edu",
     "subject": "[Lab0306] 請確認是否仍在使用（2027-02-15 前回覆）",
     "body": "Alex Lin 您好：\n為了讓座位給真正需要的人，請確認您是否仍在使用「臨時研究空間 Lab0306」（座位 4）：\nhttps://cgu-coic-asset.github.io/space/#/confirm/5d3ecdf7e87c4b6c94adf6ef87521ac059db6597\n打開連結後按「我仍在使用」或「我不再使用，釋出座位」。請於 2027-02-15 前回覆；沒有回覆的，管理者可能會提前結束您的門禁。\n\n聯絡：space-office@example.edu　(03)211-8800 分機 2503\n\n本信由系統自動寄出，請勿直接回覆。",
-    "name": "空間門禁申請系統"
-  },
-  "watch": {
-    "to": "gate@example.edu,super@example.edu",
-    "subject": "[門禁] 臨時研究空間 Lab0306：候補排序調整 S20261217-08 Ana García",
-    "body": "sec@example.edu 把 S20261217-08 Ana García 從第 4 位移到第 1 位。\n原因：計畫急需，經院長同意\n\n調整後的候補排序：\n1. S20261217-08 Ana García（X2026001）\n2. S20261217-05 李小華（M1149002）\n3. S20261217-06 張同學（M1149101）\n4. S20261217-07 Sam Lee（M1149102）\n\n處理：https://cgu-coic-asset.github.io/space/#/admin\n\n本信由空間門禁申請系統自動寄出。",
-    "name": "空間門禁申請系統"
-  },
-  "change": {
-    "to": "sec@example.edu",
-    "subject": "[門禁] 換卡待核可 C20261217-01 林美玲（M1149005）",
-    "body": "林美玲（M1149005） 申請換卡（遺失 Lost：在圖書館遺失），單號 C20261217-01。\n舊卡 07654321 的刪除工作已經產生。請確認仍在有效期內後核可（不需簽名表）。\n\n處理：https://cgu-coic-asset.github.io/space/#/change/C20261217-01\n\n本信由空間門禁申請系統自動寄出。",
     "name": "空間門禁申請系統"
   }
 }

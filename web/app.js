@@ -217,7 +217,7 @@ function renderNav() {
   nav.innerHTML = NAV.filter((n) => !n[2] || (n[2] === 'admin' ? isAdmin() : state.me.role === 'Super')).map((n) => {
     const cur = hash === n[0] || hash.indexOf(n[0] + '/') === 0;
     return '<a href="' + n[0] + '"' + (cur ? ' aria-current="page"' : '') + '>' + esc(n[1]) + '</a>';
-  }).join('') + '<a href="#/">申請人頁面</a><a href="guide/#roles" target="_blank" rel="noopener">使用說明</a>';
+  }).join('') + '<a href="#/">申請人頁面</a><a href="#/manual"' + (hash === '#/manual' ? ' aria-current="page"' : '') + '>使用說明</a>';
 }
 
 const ROUTES = [
@@ -240,6 +240,7 @@ const ROUTES = [
   [/^#\/admins$/, viewAdmins, true],
   [/^#\/migrate$/, viewMigrate, true],
   [/^#\/log$/, viewLog, true],
+  [/^#\/manual$/, viewManual, true],
 ];
 
 async function render() {
@@ -1135,6 +1136,17 @@ async function viewMigrate(view) {
       if (r) { toast('已複製 ' + r.created + ' 人、' + r.items + ' 件物品。請到登記單補結束日。'); $('#mgPre').click(); }
     };
   };
+}
+
+/** 管理者使用說明：內容從後端拿（只給登入的管理者），不放在公開網站。 */
+async function viewManual(view) {
+  const d = await api('manual.get');
+  view.innerHTML = d.html;
+  const box = $('.manual', view);
+  if (!box) return;
+  box.dataset.lang = 'zh';
+  const btn = $('[data-manual-lang]', box);
+  if (btn) btn.onclick = () => { box.dataset.lang = box.dataset.lang === 'en' ? 'zh' : 'en'; btn.textContent = box.dataset.lang === 'en' ? '中文' : 'English'; };
 }
 
 async function viewLog(view) {
