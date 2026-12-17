@@ -49,7 +49,12 @@ h3 { font-size: 1rem; margin: 1em 0 .4em; }
 .brand img { width: 32px; height: 32px; border-radius: 8px; background: #fff; padding: 2px; flex: none; }
 .brand-text { font-weight: 700; line-height: 1.15; }
 .brand-text small { display: block; font-weight: 400; font-size: .72rem; opacity: .85; }
-.who { display: flex; align-items: center; gap: 8px; margin-left: auto; font-size: .85rem; }
+.topbar .lang { margin-left: auto; min-height: 34px; padding: 4px 12px; background: transparent; color: inherit; border-color: rgba(255, 255, 255, .4); }
+.topbar .lang[hidden] { display: none; }
+.topbar .lang[hidden] + .who { margin-left: auto; }
+.who { display: flex; align-items: center; gap: 8px; font-size: .85rem; }
+.queue li { margin-bottom: 4px; }
+.queue .why { color: var(--warn); font-size: .85rem; }
 .who .chip { background: rgba(255, 255, 255, .16); color: inherit; }
 .who button { min-height: 34px; padding: 4px 12px; background: transparent; color: inherit; border-color: rgba(255, 255, 255, .4); }
 .who input { min-height: 34px; width: min(14em, 50vw); }

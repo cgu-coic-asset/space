@@ -24,7 +24,6 @@ function dashboard_(payload, actor) {
     const regIdsHere = mine.map(function (r) { return r['單號']; });
     const todo = {
       waitForm: cando.approve ? mine.filter(function (r) { return r['狀態'] === REG_WAIT_FORM; }).map(brief) : [],
-      waitApprove: cando.approve ? approvalQueue(regs, code).map(brief) : [],
       waitRead: cando.gate ? mine.filter(function (r) { return r['狀態'] === REG_WAIT_READ; }).map(brief) : [],
       tasks: cando.record ? sortTasks(tasks.filter(function (t) { return t['空間'] === code && t['狀態'] === TASK_PENDING; })).map(publicRow_) : [],
       // 開通 14 天內、還沒登記任何物品的（提醒物品登記人）
@@ -41,8 +40,11 @@ function dashboard_(payload, actor) {
       if (!changeRegIds(c).some(function (id) { return regIdsHere.indexOf(id) !== -1; })) return false;
       return (c['狀態'] === CHG_WAIT_APPROVE && cando.approve) || (c['狀態'] === CHG_WAIT_READ && cando.gate);
     }).map(function (c) { return { '單號': c['單號'], '姓名': c['姓名'], '學號': c['學號'], '狀態': c['狀態'], '原因': c['原因'] }; }) : [];
+    const queue = approvalQueue(regs, code).map(function (r) {
+      return Object.assign(brief(r), { '排序說明': r['排序說明'] || '', '簽名表交齊時間': r['簽名表交齊時間'] });
+    });
     return {
-      code: code, name: s['名稱'], open: isOpen(s), capacity: occ.capacity, used: occ.used, freeSeats: occ.freeSeats.length,
+      code: code, name: s['名稱'], open: isOpen(s), queue: queue, capacity: occ.capacity, used: occ.used, freeSeats: occ.freeSeats.length,
       counts: counts, duties: duties[code] || [], can: cando, todo: todo,
     };
   });

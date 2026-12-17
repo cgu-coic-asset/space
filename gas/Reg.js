@@ -80,9 +80,18 @@ function regSigned_(payload, actor) {
   requireDuty_(actor, space, DUTY_APPROVER);
   if (reg['狀態'] !== REG_WAIT_FORM) throw new AppError('BAD_REQUEST', '這張單不在待交簽名表狀態');
   if (!String(reg['簽核單'] || '').split(',').filter(Boolean).length) throw new AppError('BAD_REQUEST', '請先上傳簽好的簽名表掃描檔');
-  const r = updateRow_(regSheet_(), reg, { '狀態': REG_WAIT_APPROVE, '簽名表交齊時間': now_(), '簽名表交齊經手': actor.email }, actor);
+  const regs = readRows_(regSheet_());
+  const r = updateRow_(regSheet_(), reg, { '狀態': REG_WAIT_APPROVE, '簽名表交齊時間': now_(), '簽名表交齊經手': actor.email,
+    '排序': nextQueueOrder(regs, reg['空間']) }, actor);
   writeLog_(actor, '簽名表已交齊', '登記單', reg['單號'], r.before, r.after, '', '網頁');
-  sendMail_(dutyEmails_(space, DUTY_APPROVER), mailStaffWaitApprove(r.row, space, adminUrl_('reg/' + reg['單號'])), actor.email);
+  const occ = occupancy(regs, space, reg['單號']);
+  const full = occ.used >= occ.capacity;
+  sendMail_(r.row['Email'], mailFormReceived(r.row, space, full));
+  const pos = approvalQueue(readRows_(regSheet_()), reg['空間']).length;
+  notifyWatchers_(space, '進入候補 ' + reg['單號'] + ' ' + reg['姓名'], [
+    reg['單號'] + ' ' + reg['姓名'] + '（' + reg['學號'] + '）簽名表已交齊，排在候補第 ' + pos + ' 位。',
+    '名額 ' + occ.used + '／' + occ.capacity + (full ? '，目前滿員，已通知申請人候補中。' : '，可以核可。'),
+  ], adminUrl_('reg/' + reg['單號']), actor.email);
   return { reg: publicRow_(r.row) };
 }
 
@@ -95,8 +104,48 @@ function regApprove_(payload, actor) {
   const r = updateRow_(regSheet_(), reg, Object.assign({ '狀態': REG_WAIT_READ, '核可時間': now_(), '核可經手': actor.email }, check.fields), actor);
   writeLog_(actor, '核可', '登記單', reg['單號'], r.before, r.after, '', '網頁');
   sendMail_(r.row['Email'], mailApproved(r.row, space));
-  sendMail_(dutyEmails_(space, DUTY_GATE), mailGateApproved(r.row, space, adminUrl_('reg/' + reg['單號'])));
+  const gates = dutyEmails_(space, DUTY_GATE);
+  sendMail_(gates, mailGateApproved(r.row, space, adminUrl_('reg/' + reg['單號'])));
+  const occ = occupancy(readRows_(regSheet_()), space);
+  notifyWatchers_(space, '核可 ' + reg['單號'] + ' ' + reg['姓名'], [
+    actor.email + ' 核可了 ' + reg['單號'] + ' ' + reg['姓名'] + '（' + reg['學號'] + '），座位 ' + (r.row['座位'] || '—') + '，期間 ' + r.row['核准起始日'] + ' ～ ' + r.row['核准結束日'] + '。',
+    '名額 ' + occ.used + '／' + occ.capacity + '。' + queueHeadText_(reg['空間']).replace('，可以核可了。', '。'),
+  ], adminUrl_('reg/' + reg['單號']), gates.concat([actor.email]));
   return { reg: publicRow_(r.row) };
+}
+
+/**
+ * 調整候補排序（核可人或 Admin）：把這張單移到第 to 位，一定要填原因。原因記在「排序說明」與 LOG，並通知所有管理者。
+ * 申請人看不到名次，所以不通知申請人。
+ */
+function regMove_(payload, actor) {
+  const reg = findReg_(payload.id);
+  const space = spacesByCode_()[reg['空間']];
+  requireDuty_(actor, space, DUTY_APPROVER);
+  if (reg['狀態'] !== REG_WAIT_APPROVE) throw new AppError('BAD_REQUEST', '只有候補中（待核可）的單可以調整排序');
+  const reason = String(payload.reason || '').trim();
+  if (!reason) throw new AppError('BAD_REQUEST', '請填調整排序的原因（例：臨時人員、計畫需要）');
+  const regs = readRows_(regSheet_());
+  const before = approvalQueue(regs, reg['空間']).map(function (r) { return r['單號']; });
+  const res = moveInQueue(regs, reg['空間'], reg['單號'], payload.to);
+  if (before.join(',') === res.order.join(',')) throw new AppError('BAD_REQUEST', '名次沒有改變');
+  updateRowsWhere_(regSheet_(), function (r) {
+    if (!(r['單號'] in res.changes)) return null;
+    const ch = { '排序': res.changes[r['單號']] };
+    if (r['單號'] === reg['單號']) ch['排序說明'] = reason.slice(0, 200);
+    return ch;
+  });
+  writeLog_(actor, '調整候補排序', '登記單', reg['單號'], { 順序: before.join(',') }, { 順序: res.order.join(',') }, reason, '網頁');
+  const byId = {};
+  regs.forEach(function (r) { byId[r['單號']] = r; });
+  notifyWatchers_(space, '候補排序調整 ' + reg['單號'] + ' ' + reg['姓名'], [
+    actor.email + ' 把 ' + reg['單號'] + ' ' + reg['姓名'] + ' 從第 ' + (before.indexOf(reg['單號']) + 1) + ' 位移到第 ' + (res.order.indexOf(reg['單號']) + 1) + ' 位。',
+    '原因：' + reason,
+    '',
+    '調整後的候補排序：',
+  ].concat(res.order.map(function (id, i) { return (i + 1) + '. ' + id + ' ' + byId[id]['姓名'] + '（' + byId[id]['學號'] + '）'; })),
+  adminUrl_('admin'), actor.email);
+  return { order: res.order };
 }
 
 function regReject_(payload, actor) {
@@ -109,6 +158,10 @@ function regReject_(payload, actor) {
   const r = updateRow_(regSheet_(), reg, { '狀態': REG_REJECTED, '未核可原因': reason.slice(0, 300), '終止時間': now_() }, actor);
   writeLog_(actor, '未核可', '登記單', reg['單號'], r.before, r.after, reason, '網頁');
   sendMail_(r.row['Email'], mailRejected(r.row, space));
+  if (reg['狀態'] === REG_WAIT_APPROVE) {
+    notifyWatchers_(space, '退件 ' + reg['單號'] + ' ' + reg['姓名'], [reg['單號'] + ' ' + reg['姓名'] + ' 未核可，已從候補移除。原因：' + reason],
+      adminUrl_('reg/' + reg['單號']), actor.email);
+  }
   return { reg: publicRow_(r.row) };
 }
 
@@ -174,6 +227,15 @@ function endReg_(reg, reason, actor, source) {
 
   settleChangesFor_(reg['單號'], actor);
   notifyTasks_(created);
+  if (REG_OCCUPY_STATES.indexOf(reg['狀態']) !== -1 && reg['狀態'] !== REG_WAIT_DELETE) {
+    notifyWatchers_(space, '名額空出 ' + reg['單號'] + ' ' + reg['姓名'], [
+      reg['單號'] + ' ' + reg['姓名'] + '（' + reg['學號'] + (reg['座位'] ? '，座位 ' + reg['座位'] : '') + '）' + reason + '，名額空出。',
+      queueHeadText_(reg['空間']),
+    ], adminUrl_('admin'), actor.email);
+  } else if (reg['狀態'] === REG_WAIT_APPROVE) {
+    notifyWatchers_(space, '從候補移除 ' + reg['單號'] + ' ' + reg['姓名'], [reg['單號'] + ' ' + reg['姓名'] + ' ' + reason + '，已從候補移除。'],
+      adminUrl_('admin'), actor.email);
+  }
   const out = itemsOfReg(readRows_(itemSheet_()), reg['單號'], true);
   if (out.length) sendMail_(dutyEmails_(space, DUTY_ITEMS), mailItemsCollect(r.row, space, itemsText(out), adminUrl_('reg/' + reg['單號'])));
   if (plan.state === REG_ENDED) sendMail_(r.row['Email'], mailEnded(r.row, space));

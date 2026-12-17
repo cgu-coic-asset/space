@@ -11,15 +11,27 @@ function spaceName(space) {
   return [s['名稱'], s['英文名稱']].filter(Boolean).join(' / ') || s['空間代碼'] || '';
 }
 
-function contactLines(space) {
+function contactLines(space, lang) {
   const s = space || {};
   const parts = [s['聯絡信箱'], s['聯絡電話']].filter(Boolean);
-  return parts.length ? ['', '聯絡 Contact：' + parts.join('　')] : [];
+  if (!parts.length) return [];
+  return ['', (lang === 'en' ? 'Contact: ' : lang === 'zh' ? '聯絡：' : '聯絡 Contact：') + parts.join('　')];
 }
 
-function applicantMail(subjectZh, subjectEn, space, zhLines, enLines) {
+/**
+ * 寄給申請人的信：依申請時選的語言（rec['語言']：zh 或 en）只用那一種；沒記語言（例：舊表複製來的）就中英並呈。
+ */
+function applicantMail(rec, subjectZh, subjectEn, space, zhLines, enLines) {
+  const lang = String((rec || {})['語言'] || '');
+  const tag = '[' + ((space || {})['空間代碼'] || '門禁') + '] ';
+  if (lang === 'en') {
+    return { subject: tag + subjectEn, body: enLines.concat(contactLines(space, lang), ['', 'This is an automated message; please do not reply.']).join('\n') };
+  }
+  if (lang === 'zh') {
+    return { subject: tag + subjectZh, body: zhLines.concat(contactLines(space, lang), ['', '本信由系統自動寄出，請勿直接回覆。']).join('\n') };
+  }
   return {
-    subject: '[' + ((space || {})['空間代碼'] || '門禁') + '] ' + subjectZh + ' / ' + subjectEn,
+    subject: tag + subjectZh + ' / ' + subjectEn,
     body: zhLines.concat([''], enLines, contactLines(space), ['', MAIL_FOOTER]).join('\n'),
   };
 }
@@ -35,7 +47,7 @@ function who(r) {
 // ----- 新申請 -----
 
 function mailApplied(reg, space, lookupUrl, signers) {
-  return applicantMail('已收到門禁申請 ' + reg['單號'], 'Application received ' + reg['單號'], space, [
+  return applicantMail(reg, '已收到門禁申請 ' + reg['單號'], 'Application received ' + reg['單號'], space, [
     reg['姓名'] + ' 您好：',
     '已收到您的「' + space['名稱'] + '」門禁申請，單號 ' + reg['單號'] + '。',
     '下一步：請列印簽名表，依序請 ' + signers.join('、') + ' 簽名，於 ' + reg['簽名表期限'] + ' 前交到系辦，逾期申請自動作廢。',
@@ -64,7 +76,7 @@ function mailStaffWaitApprove(reg, space, url) {
 function mailApproved(reg, space) {
   const zhGuide = space['報到說明'] ? ['', space['報到說明']] : [];
   const enGuide = space['報到說明英文'] ? ['', space['報到說明英文']] : [];
-  return applicantMail('門禁申請已核可 ' + reg['單號'], 'Application approved ' + reg['單號'], space, [
+  return applicantMail(reg, '門禁申請已核可 ' + reg['單號'], 'Application approved ' + reg['單號'], space, [
     reg['姓名'] + ' 您好：',
     '您的「' + space['名稱'] + '」門禁申請已核可，使用期間 ' + reg['核准起始日'] + ' 至 ' + reg['核准結束日'] + (reg['座位'] ? '，座位 ' + reg['座位'] : '') + '。',
     '請帶學生證本人找門禁管理人讀卡，設定完成後會再通知您。',
@@ -83,7 +95,7 @@ function mailGateApproved(reg, space, url) {
 }
 
 function mailRejected(reg, space) {
-  return applicantMail('門禁申請未核可 ' + reg['單號'], 'Application not approved ' + reg['單號'], space, [
+  return applicantMail(reg, '門禁申請未核可 ' + reg['單號'], 'Application not approved ' + reg['單號'], space, [
     reg['姓名'] + ' 您好：',
     '您的「' + space['名稱'] + '」門禁申請未核可。',
     '原因：' + (reg['未核可原因'] || ''),
@@ -95,7 +107,7 @@ function mailRejected(reg, space) {
 }
 
 function mailVoided(reg, space, reason) {
-  return applicantMail('門禁申請已作廢 ' + reg['單號'], 'Application voided ' + reg['單號'], space, [
+  return applicantMail(reg, '門禁申請已作廢 ' + reg['單號'], 'Application voided ' + reg['單號'], space, [
     reg['姓名'] + ' 您好：',
     '您的「' + space['名稱'] + '」門禁申請 ' + reg['單號'] + ' 已作廢。',
     '原因：' + reason,
@@ -122,7 +134,7 @@ function mailTasks(tasks, space, url) {
 function mailOpened(reg, space) {
   const zhGuide = space['開通說明'] ? ['', space['開通說明']] : [];
   const enGuide = space['開通說明英文'] ? ['', space['開通說明英文']] : [];
-  return applicantMail('門禁已開通 ' + reg['單號'], 'Access activated ' + reg['單號'], space, [
+  return applicantMail(reg, '門禁已開通 ' + reg['單號'], 'Access activated ' + reg['單號'], space, [
     reg['姓名'] + ' 您好：',
     '您的「' + space['名稱'] + '」門禁已開通' + (reg['座位'] ? '，座位編號 ' + reg['座位'] : '') + '，可使用到 ' + reg['核准結束日'] + '。',
     '需要椅子或 Locker，請到系辦公室登記借用。',
@@ -142,7 +154,7 @@ function mailItemsWaiting(reg, space, url) {
 function mailRemind(reg, space, itemText) {
   const zhItems = itemText ? ['到期前請歸還借用物品：' + itemText + '。'] : [];
   const enItems = itemText ? ['Please return the items you borrowed before then: ' + itemText + '.'] : [];
-  return applicantMail('門禁將於 ' + reg['核准結束日'] + ' 到期', 'Access expires on ' + reg['核准結束日'], space, [
+  return applicantMail(reg, '門禁將於 ' + reg['核准結束日'] + ' 到期', 'Access expires on ' + reg['核准結束日'], space, [
     reg['姓名'] + ' 您好：',
     '您的「' + space['名稱'] + '」門禁將於 ' + reg['核准結束日'] + ' 到期，到期後會刪除卡片權限。',
     '如需繼續使用，請重新申請。',
@@ -160,7 +172,7 @@ function mailItemsCollect(reg, space, itemText, url) {
 }
 
 function mailEnded(reg, space) {
-  return applicantMail('門禁已停用 ' + reg['單號'], 'Access ended ' + reg['單號'], space, [
+  return applicantMail(reg, '門禁已停用 ' + reg['單號'], 'Access ended ' + reg['單號'], space, [
     reg['姓名'] + ' 您好：',
     '您的「' + space['名稱'] + '」門禁已停用，謝謝您的使用。',
   ], [
@@ -172,7 +184,7 @@ function mailEnded(reg, space) {
 // ----- 換卡 -----
 
 function mailChangeApplied(chg, space) {
-  return applicantMail('已收到換卡申請 ' + chg['單號'], 'Card replacement received ' + chg['單號'], space, [
+  return applicantMail(chg, '已收到換卡申請 ' + chg['單號'], 'Card replacement received ' + chg['單號'], space, [
     chg['姓名'] + ' 您好：',
     '已收到您的換卡申請（' + chg['原因'] + '），單號 ' + chg['單號'] + '。為了安全，舊卡已安排停用。',
     '核可後會通知您帶新卡找門禁管理人讀卡。',
@@ -191,7 +203,7 @@ function mailStaffChange(chg, url) {
 }
 
 function mailChangeApproved(chg, space) {
-  return applicantMail('換卡已核可 ' + chg['單號'], 'Card replacement approved ' + chg['單號'], space, [
+  return applicantMail(chg, '換卡已核可 ' + chg['單號'], 'Card replacement approved ' + chg['單號'], space, [
     chg['姓名'] + ' 您好：',
     '您的換卡申請已核可，請帶新卡本人找門禁管理人讀卡。',
   ].concat(space['報到說明'] ? ['', space['報到說明']] : []), [
@@ -207,7 +219,7 @@ function mailGateChange(chg, url) {
 }
 
 function mailChangeRejected(chg, space) {
-  return applicantMail('換卡未核可 ' + chg['單號'], 'Card replacement not approved ' + chg['單號'], space, [
+  return applicantMail(chg, '換卡未核可 ' + chg['單號'], 'Card replacement not approved ' + chg['單號'], space, [
     chg['姓名'] + ' 您好：',
     '您的換卡申請未核可。原因：' + (chg['未核可原因'] || ''),
     '舊卡已停用，如需恢復請重新申請換卡。',
@@ -219,13 +231,56 @@ function mailChangeRejected(chg, space) {
 }
 
 function mailChangeDone(chg, space) {
-  return applicantMail('新卡已可使用 ' + chg['單號'], 'New card activated ' + chg['單號'], space, [
+  return applicantMail(chg, '新卡已可使用 ' + chg['單號'], 'New card activated ' + chg['單號'], space, [
     chg['姓名'] + ' 您好：',
     '您的新卡已設定完成，可以使用了。',
   ], [
     'Dear ' + chg['姓名'] + ',',
     'Your new card has been set up and is ready to use.',
   ]);
+}
+
+/** 簽名表交齊、進入審核時告訴申請人：有名額就說審核中；滿員就說候補中、有異動會通知（不給名次）。 */
+function mailFormReceived(reg, space, full) {
+  return full
+    ? applicantMail(reg, '簽名表已收到，目前滿員候補中 ' + reg['單號'], 'Form received – space is full, you are on the waiting list ' + reg['單號'], space, [
+      reg['姓名'] + ' 您好：',
+      '已收到您的簽名表。「' + space['名稱'] + '」目前滿員，您的申請已列入候補。',
+      '有名額時會依序核可，屆時會寄信通知您，請耐心等待。',
+    ], [
+      'Dear ' + reg['姓名'] + ',',
+      'We have received your signed form. "' + (space['英文名稱'] || space['名稱']) + '" is currently full, and your application is on the waiting list.',
+      'Applications are approved in order as places become available. We will email you as soon as yours is approved. Thank you for your patience.',
+    ])
+    : applicantMail(reg, '簽名表已收到 ' + reg['單號'], 'Signed form received ' + reg['單號'], space, [
+      reg['姓名'] + ' 您好：',
+      '已收到您的簽名表，申請審核中，核可後會寄信通知您。',
+    ], [
+      'Dear ' + reg['姓名'] + ',',
+      'We have received your signed form. Your application is under review; we will email you once it is approved.',
+    ]);
+}
+
+/** 發放與排序的即時通知（核可人、門禁管理人、Admin、Super）。 */
+function mailWatch(space, subject, lines, url) {
+  return staffMail(space['名稱'] + '：' + subject, lines, url);
+}
+
+/**
+ * 隔日情況報告：有變動的那天之後寄一次，內容是目前全部情況。
+ * data：{ capacity, used, freeSeats, active: [登記單], queue: [登記單], changes: [文字] }
+ */
+function mailStatusReport(space, data, url) {
+  const line = function (r) { return (r['座位'] ? '座位 ' + r['座位'] + '　' : '') + r['單號'] + ' ' + r['姓名'] + '（' + r['學號'] + '）' + (r['核准結束日'] ? '　到 ' + r['核准結束日'] : ''); };
+  const lines = [
+    space['名稱'] + ' 發放與排序情況',
+    '名額 ' + data.used + '／' + data.capacity + '　空座位 ' + (data.freeSeats.join('、') || '無'),
+    '',
+    '昨日以來的變動（' + data.changes.length + '）',
+  ].concat(data.changes.map(function (c) { return '・' + c; }), ['', '候補排序（' + data.queue.length + '）'],
+    data.queue.map(function (r, i) { return (i + 1) + '. ' + r['單號'] + ' ' + r['姓名'] + '（' + r['學號'] + '）' + (r['排序說明'] ? '　※' + r['排序說明'] : ''); }),
+    ['', '核可後到刪卡完成前（' + data.active.length + '）'], data.active.map(function (r) { return '・' + line(r) + '　' + r['狀態']; }));
+  return staffMail(space['名稱'] + ' 發放與排序情況報告', lines, url);
 }
 
 /** 每日彙整：sections = [{ title, lines }]，沒有任何一行就回傳 null（不寄）。 */
@@ -241,6 +296,6 @@ if (typeof module !== 'undefined') {
   module.exports = {
     MAIL_SENDER_NAME, MAIL_FOOTER, spaceName, mailApplied, mailStaffNew, mailStaffWaitApprove, mailApproved, mailGateApproved,
     mailRejected, mailVoided, mailTasks, mailOpened, mailItemsWaiting, mailRemind, mailItemsCollect, mailEnded,
-    mailChangeApplied, mailStaffChange, mailChangeApproved, mailGateChange, mailChangeRejected, mailChangeDone, mailDigest,
+    mailFormReceived, mailWatch, mailStatusReport, mailChangeApplied, mailStaffChange, mailChangeApproved, mailGateChange, mailChangeRejected, mailChangeDone, mailDigest,
   };
 }

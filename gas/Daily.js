@@ -47,7 +47,38 @@ function runDaily_(today) {
 
   report.masked = maskExpired_(today, actor);
   report.digests = sendDigests_();
+  report.statusReports = sendStatusReports_();
   return report;
+}
+
+/**
+ * 發放與排序情況報告：上次報告之後這個空間有任何登記單變動，就寄一份「目前全部情況」給核可人、門禁管理人、Admin、Super。
+ * 上次報告時間記在指令碼屬性 REPORT_AT_<空間代碼>（第一次執行時只記時間不寄）。
+ */
+function sendStatusReports_() {
+  const props = PropertiesService.getScriptProperties();
+  const regs = readRows_(regSheet_());
+  const now = now_();
+  let sent = 0;
+  spaces_().forEach(function (s) {
+    const code = s['空間代碼'];
+    const key = 'REPORT_AT_' + code;
+    const last = props.getProperty(key);
+    props.setProperty(key, now);
+    if (!last) return;
+    const mine = regs.filter(function (r) { return r['空間'] === code; });
+    const changed = mine.filter(function (r) { return String(r['修改時間'] || r['申請時間'] || '') > last || String(r['申請時間'] || '') > last; });
+    if (!changed.length) return;
+    const occ = occupancy(regs, s);
+    const data = {
+      capacity: occ.capacity, used: occ.used, freeSeats: occ.freeSeats,
+      queue: approvalQueue(regs, code),
+      active: occupying(regs, code).sort(function (a, b) { return (parseInt(a['座位'], 10) || 999) - (parseInt(b['座位'], 10) || 999); }),
+      changes: changed.map(function (r) { return r['單號'] + ' ' + r['姓名'] + '（' + r['學號'] + '）目前 ' + r['狀態']; }),
+    };
+    if (sendMail_(watcherEmails_(s), mailStatusReport(s, data, siteUrl_() + '#/admin'))) sent++;
+  });
+  return sent;
 }
 
 /** 遮蔽終止滿保留年限的單，連帶相關的卡機工作、借用物品，並把簽核單掃描檔移到垃圾桶。 */

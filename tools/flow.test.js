@@ -67,7 +67,8 @@ test('新申請：從送出到開通、登記物品、到期刪卡結束', () =>
   const id = res.reg['單號'];
   assert.match(id, /^S\d{8}-01$/);
   assert.strictEqual(res.reg['狀態'], '待交簽名表');
-  assert.ok(mailTo(sim, 'm1149028@cgu.edu.tw')[0].body.includes('Next step'), '申請人收到中英文信');
+  const first = mailTo(sim, 'm1149028@cgu.edu.tw')[0];
+  assert.ok(first.body.includes('下一步') && !first.body.includes('Next step'), '依申請時的語言（中文）寄信');
   assert.ok(mailTo(sim, SEC).length === 1, '核可人收到新申請通知');
 
   // 沒上傳掃描檔不能勾已交齊
@@ -331,4 +332,83 @@ test('空間設定：新增空間、人數上限不能多於座位數、Staff �
   const pub = ok(sim.call('public.init', {})).spaces.find((s) => s.code === 'Lab0501');
   assert.strictEqual(pub.maxMonths, 12);
   assert.strictEqual(pub.signers.length, 3);
+});
+
+test('語言：選英文的申請人收到英文信，簽名表照樣中英', () => {
+  const sim = ready();
+  const id = ok(apply(sim, 'M1000001', { '語言': 'en' })).reg['單號'];
+  const m = mailTo(sim, 'm1000001@cgu.edu.tw')[0];
+  assert.ok(m.subject.includes('Application received') && !m.subject.includes('已收到'));
+  assert.ok(m.body.includes('Next step') && !m.body.includes('下一步'));
+  assert.strictEqual(sim.rows('DATA', '登記單').find((r) => r['單號'] === id)['語言'], 'en');
+});
+
+/** 送出並交齊簽名表（進候補）。 */
+function queued(sim, sid) {
+  const id = ok(apply(sim, sid)).reg['單號'];
+  ok(sim.call('reg.uploadScan', { id, mime: 'image/png', data: 'iVBORw==' }, SEC));
+  ok(sim.call('reg.signed', { id }, SEC));
+  return id;
+}
+
+test('候補：滿員時申請人只知道「滿員候補中」，不知道名次', () => {
+  const sim = ready({ capacity: '1' });
+  activate(sim, 'M1000001', '1', '11111111');
+  sim.mails.length = 0;
+  const id = queued(sim, 'M1000002');
+  const m = mailTo(sim, 'm1000002@cgu.edu.tw').find((x) => x.subject.includes('簽名表已收到'));
+  assert.ok(m.subject.includes('滿員候補'), m.subject);
+  assert.ok(!/第\s*\d+\s*位/.test(m.body), '信裡不給名次');
+  const reg = sim.rows('DATA', '登記單').find((r) => r['單號'] === id);
+  const found = ok(sim.call('lookup', { id, phone: reg['手機'] }));
+  assert.strictEqual(found.reg['候補'], 'full');
+  assert.ok(!('排序' in found.reg), '查詢結果沒有排序');
+  // 管理者收到進入候補通知（錄卡、物品登記人不收）
+  assert.ok(mailTo(sim, GATE).some((x) => x.subject.includes('進入候補')), JSON.stringify(sim.mails.map((x) => x.to + ' ' + x.subject)));
+  assert.ok(!mailTo(sim, WORKER).length && !mailTo(sim, OFFICE).length);
+  assert.ok(mailTo(sim, SUPER).some((x) => x.subject.includes('進入候補')));
+});
+
+test('候補排序：依序核可；調整排序要填原因、通知管理者、不通知申請人', () => {
+  const sim = ready({ capacity: '5' });
+  const a = queued(sim, 'M1000001');
+  const b = queued(sim, 'M1000002');
+  const c = queued(sim, 'M1000003');
+  err(sim.call('reg.approve', { id: c, seat: '1' }, SEC), /請依候補排序核可/);
+  err(sim.call('reg.move', { id: c, to: 1 }, SEC), /原因/);
+  err(sim.call('reg.move', { id: c, to: 1, reason: '臨時人員' }, GATE), /不是/);
+  sim.mails.length = 0;
+  const res = ok(sim.call('reg.move', { id: c, to: 1, reason: '臨時人員，計畫急需' }, SEC));
+  assert.deepStrictEqual(res.order, [c, a, b]);
+  const notice = mailTo(sim, GATE).find((m) => m.subject.includes('候補排序調整'));
+  assert.ok(notice && notice.body.includes('臨時人員') && notice.body.includes('1. ' + c));
+  assert.ok(!mailTo(sim, 'm1000003@cgu.edu.tw').length && !mailTo(sim, 'm1000001@cgu.edu.tw').length, '不通知申請人');
+  assert.strictEqual(sim.rows('DATA', '登記單').find((r) => r['單號'] === c)['排序說明'], '臨時人員，計畫急需');
+  ok(sim.call('reg.approve', { id: c, seat: '1' }, SEC));
+  ok(sim.call('reg.approve', { id: a, seat: '2' }, SEC));
+  const log = ok(sim.call('log.list', { q: c }, SUPER)).rows;
+  assert.ok(log.some((r) => r['動作'] === '調整候補排序' && r['原因'].includes('臨時人員')));
+});
+
+test('發放情況：核可、開通、名額空出都即時通知管理者；隔日寄全部情況報告', () => {
+  const sim = ready({ capacity: '1' });
+  sim.run(`runDaily_('${sim.today}')`); // 第一次只記時間
+  sim.props['REPORT_AT_Lab0306'] = '2000-01-01 00:00:00'; // 當作上次報告在很久以前
+  const id = activate(sim, 'M1000001', '1', '11111111');
+  assert.ok(mailTo(sim, GATE).some((m) => m.subject.includes('開通')));
+  assert.ok(mailTo(sim, SUPER).some((m) => m.subject.includes('核可')));
+  const waiting = queued(sim, 'M1000002');
+  sim.mails.length = 0;
+  ok(sim.call('reg.end', { id, reason: '畢業' }, GATE));
+  const freed = mailTo(sim, SEC).find((m) => m.subject.includes('名額空出'));
+  assert.ok(freed && freed.body.includes(waiting), '告訴核可人候補第一位是誰');
+  sim.mails.length = 0;
+  const report = JSON.parse(sim.run(`JSON.stringify(runDaily_('${sim.today}'))`));
+  assert.strictEqual(report.statusReports, 1);
+  const r = mailTo(sim, GATE).find((m) => m.subject.includes('發放與排序情況報告'));
+  assert.ok(r && r.body.includes('候補排序（1）') && r.body.includes(waiting));
+  assert.ok(!mailTo(sim, WORKER).some((m) => m.subject.includes('情況報告')));
+  // 沒有變動就不再寄
+  sim.mails.length = 0;
+  assert.strictEqual(JSON.parse(sim.run(`JSON.stringify(runDaily_('${sim.today}'))`)).statusReports, 0);
 });

@@ -36,6 +36,7 @@ function actions_() {
     'reg.readCard': { perm: 'manage.work', write: true, handler: regReadCard_ },
     'reg.end': { perm: 'manage.work', write: true, handler: regEnd_ },
     'reg.setEnd': { perm: 'manage.work', write: true, handler: regSetEnd_ },
+    'reg.move': { perm: 'manage.work', write: true, handler: regMove_ },
     'reg.note': { perm: 'manage.work', write: true, handler: regNote_ },
     'reg.cancel': { perm: 'reg.cancel', write: true, handler: regCancel_ },
     'change.approve': { perm: 'manage.work', write: true, handler: changeApprove_ },

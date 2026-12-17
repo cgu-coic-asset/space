@@ -196,12 +196,48 @@ function occupancy(regs, space, exceptId) {
   };
 }
 
-/** 核可畫面的排序：待核可的單依簽名表交齊時間（同時間再依單號）。 */
+/**
+ * 候補排序：這個空間待核可的單。依「排序」（數字，交齊時排到最後；核可人可以調整）；沒有排序的依簽名表交齊時間。
+ */
 function approvalQueue(regs, spaceCode) {
+  const key = function (r) { const n = parseFloat(r['排序']); return isNaN(n) ? Infinity : n; };
   return (regs || []).filter(function (r) { return r['空間'] === spaceCode && r['狀態'] === REG_WAIT_APPROVE; })
     .sort(function (a, b) {
-      return String(a['簽名表交齊時間']).localeCompare(String(b['簽名表交齊時間'])) || String(a['單號']).localeCompare(String(b['單號']));
+      return (key(a) - key(b)) || String(a['簽名表交齊時間']).localeCompare(String(b['簽名表交齊時間'])) ||
+        String(a['單號']).localeCompare(String(b['單號']));
     });
+}
+
+/** 新進候補的排序值：排在目前最後一位之後。 */
+function nextQueueOrder(regs, spaceCode) {
+  let max = 0;
+  approvalQueue(regs, spaceCode).forEach(function (r) { const n = parseFloat(r['排序']); if (n > max) max = n; });
+  return String(max + 1);
+}
+
+/**
+ * 把某張單移到第 toPos 位（從 1 起算）。回傳 { order（移動後的單號順序）, changes: { 單號: 新排序 } }，
+ * 名次沒變的單不列在 changes 裡。找不到這張單回傳 null。
+ */
+function moveInQueue(regs, spaceCode, id, toPos) {
+  const ids = approvalQueue(regs, spaceCode).map(function (r) { return r['單號']; });
+  const from = ids.indexOf(id);
+  if (from === -1) return null;
+  const to = Math.max(0, Math.min(ids.length - 1, (parseInt(toPos, 10) || 1) - 1));
+  ids.splice(from, 1);
+  ids.splice(to, 0, id);
+  const byId = {};
+  (regs || []).forEach(function (r) { byId[r['單號']] = r; });
+  const changes = {};
+  ids.forEach(function (x, i) { if (String(byId[x]['排序']) !== String(i + 1)) changes[x] = String(i + 1); });
+  return { order: ids, changes: changes };
+}
+
+/** 申請人看的候補情況：只說是否滿員，不給名次（避免被調整排序時引起誤會）。 */
+function applicantQueueStatus(reg, regs, space) {
+  if (reg['狀態'] !== REG_WAIT_APPROVE) return '';
+  const occ = occupancy(regs, space, reg['單號']);
+  return occ.used >= occ.capacity ? 'full' : 'reviewing';
 }
 
 /**
@@ -212,6 +248,10 @@ function approveCheck(reg, space, regs, input, settings) {
   if (reg['狀態'] !== REG_WAIT_APPROVE) errors.push('這張單不在待核可狀態（目前：' + reg['狀態'] + '）');
   const occ = occupancy(regs, space, reg['單號']);
   if (occ.used >= occ.capacity) errors.push('名額已滿（' + occ.used + '／' + occ.capacity + '），請先提高人數上限或等有人結束');
+  const queue = approvalQueue(regs, space['空間代碼']);
+  if (queue.length && queue[0]['單號'] !== reg['單號'] && reg['狀態'] === REG_WAIT_APPROVE) {
+    errors.push('請依候補排序核可（目前第一位是 ' + queue[0]['單號'] + ' ' + queue[0]['姓名'] + '）；要先核可這位，請先調整排序並填原因');
+  }
   const seat = String(input.seat || '').trim().toUpperCase();
   if (occ.seats.length) {
     if (!seat) errors.push('請指定座位');
@@ -304,7 +344,7 @@ if (typeof module !== 'undefined') {
     REG_WAIT_FORM, REG_WAIT_APPROVE, REG_WAIT_READ, REG_WAIT_RECORD, REG_ACTIVE, REG_WAIT_DELETE, REG_ENDED, REG_VOID,
     REG_REJECTED, REG_STATES, REG_FINAL_STATES, REG_OCCUPY_STATES, REG_STATE_EN, IDENTITIES, APPLY_FIELDS, MASK,
     REG_MASK_FIELDS, APPLY_LIMITS, botCheck, rateCheck, nextId, normalizeStudentId, phoneDigits, normalizeCard, machineCards, withMachineCard, isFinal,
-    openRegFor, validateApplication, formDeadline, occupying, occupancy, approvalQueue, approveCheck, cardConflict,
+    openRegFor, validateApplication, formDeadline, occupying, occupancy, approvalQueue, nextQueueOrder, moveInQueue, applicantQueueStatus, approveCheck, cardConflict,
     dailyPlan, maskTargets, maskedChanges, maskCard, regForApplicant,
   };
 }

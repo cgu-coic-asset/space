@@ -36,7 +36,6 @@ if (process.argv.indexOf('--demo') !== -1) {
   }).data.reg['單號'];
   const scan = (id) => sim.call('reg.uploadScan', { id, mime: 'application/pdf', name: 'demo.pdf', data: Buffer.from('%PDF-1.4 demo').toString('base64') }, 'sec@cgu.edu.tw');
   apply('M1149001', '王小明');
-  const b = apply('M1149002', '李小華'); scan(b); sim.call('reg.signed', { id: b }, 'sec@cgu.edu.tw');
   const c = apply('M1149003', '陳大文'); scan(c); sim.call('reg.signed', { id: c }, 'sec@cgu.edu.tw'); sim.call('reg.approve', { id: c, seat: '3' }, 'sec@cgu.edu.tw');
   const d = apply('M1149004', 'Alex Lin'); scan(d); sim.call('reg.signed', { id: d }, 'sec@cgu.edu.tw'); sim.call('reg.approve', { id: d, seat: '4' }, 'sec@cgu.edu.tw');
   sim.call('reg.readCard', { id: d, card: '01234567', identityChecked: true }, 'gate@cgu.edu.tw');
@@ -46,6 +45,8 @@ if (process.argv.indexOf('--demo') !== -1) {
   sim.call('task.done', { id: t['工作編號'] }, 'worker@gmail.com');
   sim.call('item.add', { regId: e, category: 'CHAIR', code: '152' }, 'office@cgu.edu.tw');
   sim.call('item.add', { regId: e, category: 'LOCKER', code: '3F-L056' }, 'office@cgu.edu.tw');
+  // 候補中（排在前面的都核可完才交簽名表，示範依序核可）
+  const b = apply('M1149002', '李小華'); scan(b); sim.call('reg.signed', { id: b }, 'sec@cgu.edu.tw');
   sim.mails.length = 0;
 }
 

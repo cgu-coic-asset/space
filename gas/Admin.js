@@ -64,6 +64,10 @@ function spaceSave_(payload, actor) {
     if (lost.length) warnings.push('使用中的座位 ' + lost.join('、') + ' 不在新的座位清單裡');
     const r = updateRow_(sh, existing, row, actor);
     writeLog_(actor, '修改空間', '空間', row['空間代碼'], r.before, r.after, '', '網頁');
+    if (parseInt(row['人數上限'], 10) > parseInt(existing['人數上限'], 10)) {
+      notifyWatchers_(r.row, '人數上限提高為 ' + row['人數上限'], ['人數上限從 ' + existing['人數上限'] + ' 改為 ' + row['人數上限'] + '，名額 ' + occ.used + '／' + row['人數上限'] + '。', queueHeadText_(row['空間代碼'])],
+        adminUrl_('admin'), actor.email);
+    }
   } else {
     appendRow_(sh, Object.assign({ '修改時間': now_(), '修改者': actor.email }, row));
     writeLog_(actor, '新增空間', '空間', row['空間代碼'], '', row, '', '網頁');

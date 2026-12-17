@@ -48,6 +48,7 @@ function regApply_(payload, actor) {
     '單號': nextId('S', regs.map(function (r) { return r['單號']; }), today),
     '狀態': REG_WAIT_FORM, '空間': space['空間代碼'], '同意時間': now, '申請時間': now,
     '簽名表期限': formDeadline(today, settings_()), '來源': isStaff ? '管理者代填 ' + actor.email : '線上申請',
+    '語言': payload['語言'] === 'en' ? 'en' : 'zh',
   });
   appendRow_(sh, reg);
   writeLog_(actor, '新申請', '登記單', reg['單號'], '', { 空間: reg['空間'], 學號: reg['學號'] }, '', '網頁');
@@ -76,6 +77,8 @@ function lookup_(payload) {
   if (!r || r['已遮蔽'] === '是' || phoneDigits(r['手機']) !== phone) throw notFound;
   const view = regForApplicant(r);
   view['狀態英文'] = REG_STATE_EN[r['狀態']] || '';
+  const sp = spacesByCode_()[r['空間']];
+  view['候補'] = sp ? applicantQueueStatus(r, readRows_(regSheet_()), sp) : '';
   return { kind: 'reg', reg: view, space: publicInit_().spaces.find(function (s) { return s.code === r['空間']; }) };
 }
 
@@ -104,6 +107,7 @@ function changeApply_(payload, actor) {
   const chg = Object.assign({}, v.data, {
     '單號': nextId('C', changes.map(function (c) { return c['單號']; }), today_()),
     '狀態': CHG_WAIT_APPROVE, '申請時間': now, '申請來源': isStaff ? '管理者代填 ' + actor.email : '線上申請',
+    '語言': payload['語言'] === 'en' || payload['語言'] === 'zh' ? payload['語言'] : (v.regs[0]['語言'] || ''),
   });
   appendRow_(sh, chg);
 

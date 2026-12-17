@@ -30,6 +30,9 @@ function taskDone_(payload, actor) {
     if (Object.keys(u.after).length) writeLog_(actor, '卡機工作更新登記', '登記單', reg['單號'], u.before, u.after, task['工作編號'], '系統');
     if (res.opened) {
       sendMail_(u.row['Email'], mailOpened(u.row, space));
+      notifyWatchers_(space, '開通 ' + reg['單號'] + ' ' + reg['姓名'], [
+        reg['單號'] + ' ' + reg['姓名'] + '（' + reg['學號'] + '）門禁已開通，座位 ' + (reg['座位'] || '—') + '，卡號 ' + task['卡號'] + '，到 ' + (reg['核准結束日'] || '（未填）') + '。',
+      ], adminUrl_('reg/' + reg['單號']), actor.email);
       sendMail_(dutyEmails_(space, DUTY_ITEMS), mailItemsWaiting(u.row, space, adminUrl_('reg/' + reg['單號'])));
     }
     if (res.ended) sendMail_(u.row['Email'], mailEnded(u.row, space));
