@@ -148,6 +148,7 @@ function createSim(opts) {
     }) },
     CacheService: { getScriptCache: () => ({
       get: (k) => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = v; }, remove: (k) => { delete cache[k]; },
+      removeAll: (ks) => { ks.forEach((k) => { delete cache[k]; }); },
     }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock: () => {}, releaseLock: () => {} }) },
     MailApp: { sendEmail: (m) => { mails.push(m); }, getRemainingDailyQuota: () => 1000 },

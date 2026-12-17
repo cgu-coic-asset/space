@@ -792,3 +792,17 @@ test('統一入口「限登入」：沒登入看不到，任何 Google 帳號登
   assert.strictEqual(tester.loggedIn, true);
   assert.strictEqual(tester.canEdit, false);
 });
+
+test('入口清單暫存：讀過後不再開試算表；儲存時清掉暫存', () => {
+  const sim = ready();
+  ok(sim.call('portal.list', {}));
+  // 直接改試算表（不經入口頁）：暫存期間看不到
+  sim.patch('SYSTEM', '入口', '代碼', 'asset', { '狀態': '隱藏' });
+  assert.strictEqual(ok(sim.call('portal.list', {})).entries.length, 2, '用暫存');
+  // 從入口頁儲存：清暫存，馬上生效
+  const entries = ok(sim.call('portal.list', { all: true }, SEC)).entries;
+  entries.find((e) => e['代碼'] === 'space')['狀態'] = '限登入';
+  ok(sim.call('portal.save', { entries }, SEC));
+  assert.deepStrictEqual(ok(sim.call('portal.list', {})).entries.map((e) => e['代碼']), []);
+  assert.deepStrictEqual(ok(sim.call('portal.list', {}, 'tester@gmail.com')).entries.map((e) => e['代碼']), ['space']);
+});
