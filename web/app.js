@@ -707,7 +707,7 @@ async function viewReg(view, id) {
   }
   if ((can.card && ['待錄卡', '使用中'].indexOf(st) !== -1) || can.edit) {
     actions += '<section class="card"><h2>卡號與資料修正</h2>' +
-      (st === '使用中' && !r['卡號'] && !r['機上卡號'] ? '<p class="notice warn">這張單使用中但系統沒有卡號，請補上；否則結束時錄卡人員要自己到卡機找。</p>' : '') +
+      (st === '使用中' && !r['卡號'] && !r['機上卡號'] ? '<p class="notice warn">這張單使用中但系統沒有內碼，請補上；卡機只認內碼，沒有內碼結束時就沒辦法到卡機刪卡。</p>' : '') +
       '<div class="row">' + (can.card && ['待錄卡', '使用中'].indexOf(st) !== -1 ? '<button type="button" id="cardBtn">補／改卡號</button>' : '') +
       (can.edit ? '<button type="button" id="editBtn">直接修改（Super）</button>' : '') + '</div></section>';
   }
@@ -764,13 +764,14 @@ async function viewReg(view, id) {
   });
   if ($('#cardBtn')) $('#cardBtn').onclick = async () => {
     const v = await openDialog('補／改卡號', (r['卡號'] ? '<p class="small">目前卡號：<span class="mono">' + esc(r['卡號']) + '</span>　卡機上：<span class="mono">' + esc(r['機上卡號'] || '（無）') + '</span></p>' : '') +
-      '<div class="field"><label for="scCard">卡號（8 位，可用讀卡機）</label><input id="scCard" name="card" class="card-input" inputmode="numeric" autocomplete="off" required pattern="\\d{8}|\\d{10}"></div>' +
+      '<div class="field"><label for="scCard">內碼（8 碼，可用讀卡機）</label><input id="scCard" name="card" class="card-input" inputmode="numeric" autocomplete="off" required pattern="\\d{8}|\\d{10}"></div>' +
+      '<div class="field"><label for="scCard2">再輸入一次（核對）</label><input id="scCard2" name="card2" class="card-input" inputmode="numeric" autocomplete="off" required pattern="\\d{8}|\\d{10}"></div>' +
       '<fieldset class="field"><legend>卡機上的狀況</legend>' +
       '<label class="check"><input type="radio" name="mode" value="onMachine" required> <span>卡機上已經是這個卡號（只更正系統紀錄）</span></label>' +
       '<label class="check"><input type="radio" name="mode" value="toMachine"> <span>要到卡機上設定這個卡號（產生新增卡號工作）</span></label></fieldset>' +
       (r['卡號'] ? '<label class="check"><input type="checkbox" name="removeOld"> <span>舊卡號 ' + esc(r['卡號']) + ' 要從卡機刪除（產生刪除卡號工作）</span></label>' : '') +
       '<div class="field"><label for="scWhy">原因</label><input id="scWhy" name="reason" required placeholder="例：舊表沒填卡號、卡號打錯、已申請還沒過卡"></div>', '儲存');
-    if (v && await act(null, 'reg.setCard', { id, card: v.card, mode: v.mode, removeOld: !!v.removeOld, reason: v.reason }, '已更新卡號')) again();
+    if (v && await act(null, 'reg.setCard', { id, card: v.card, card2: v.card2, mode: v.mode, removeOld: !!v.removeOld, reason: v.reason }, '已更新卡號')) again();
   };
   if ($('#editBtn')) $('#editBtn').onclick = async () => {
     const F = ['姓名', 'Email', '手機', '系所', '指導教授', '身分', '國籍', '入學期程', '座位', '核准起始日', '核准結束日', '卡號', '機上卡號', '順位', '管理備註'];
@@ -853,27 +854,42 @@ function taskCard(t) {
   const del = t['類型'] === '刪除卡號';
   return '<div class="card task" style="border-color:' + (del ? 'var(--bad)' : 'var(--line)') + '">' +
     '<div>' + chip(t['類型']) + '<div class="small muted">' + esc(t['空間']) + '</div></div>' +
-    '<div><div class="cardno mono">' + (t['卡號'] ? esc(t['卡號']) : '<span class="chip bad" style="font-size:1rem">卡號未登記</span>') + '</div><div>姓名 ' + esc(t['姓名']) + '　學號 <span class="mono">' + esc(t['學號']) + '</span>' + (t['座位'] ? '　座位 ' + esc(t['座位']) : '') + '</div>' +
+    '<div><div class="cardno mono">' + (t['卡號'] ? esc(t['卡號']) : '<span class="chip bad" style="font-size:1rem">需先補內碼</span>') + '</div><div>姓名 ' + esc(t['姓名']) + '　學號 <span class="mono">' + esc(t['學號']) + '</span>' + (t['座位'] ? '　座位 ' + esc(t['座位']) : '') + '</div>' +
     '<div class="small muted">' + esc(t['備註']) + '　來源 <a href="#/' + (String(t['來源單號']).charAt(0) === 'C' ? 'change/' : 'reg/') + esc(t['來源單號']) + '">' + esc(t['來源單號']) + '</a>　建立 ' + esc(String(t['建立時間']).slice(0, 16)) + '</div></div>' +
-    (t['狀態'] === '待處理' ? '<button type="button" class="primary" data-done="' + esc(t['工作編號']) + '" data-unknown="' + (t['類型'] === '刪除卡號' && !t['卡號'] ? '1' : '') + '" data-desc="' + esc(t['類型'] + ' ' + (t['卡號'] || '（卡號未登記）') + '（' + t['姓名'] + (t['座位'] ? '，座位 ' + t['座位'] : '') + '）') + '">已在卡機完成</button>'
+    (t['狀態'] === '待處理' && !t['卡號'] ? '<div class="row" style="flex-direction:column;align-items:stretch">' +
+        (canGate(t['空間']) ? '<button type="button" class="primary" data-fill="' + esc(t['工作編號']) + '">補內碼</button>' : '<span class="small muted">請門禁管理人或 Admin 先補內碼</span>') +
+        (isAdmin() ? '<button type="button" class="small" data-never="' + esc(t['工作編號']) + '">從未設卡，取消</button>' : '') + '</div>'
+      : t['狀態'] === '待處理' ? '<button type="button" class="primary" data-done="' + esc(t['工作編號']) + '" data-card="' + esc(t['卡號']) + '" data-desc="' + esc(t['類型'] + ' ' + t['卡號'] + '（' + t['姓名'] + (t['座位'] ? '，座位 ' + t['座位'] : '') + '）') + '">已在卡機完成</button>'
       : '<div>' + chip(t['狀態']) + '<div class="small muted">' + esc(t['完成時間']) + '</div></div>') + '</div>';
+}
+
+/** 這個人能不能在這個空間補內碼（門禁管理人或 Admin、Super）。 */
+function canGate(space) {
+  return isAdmin() || ((state.me.duties || {})[space] || []).indexOf('門禁管理人') !== -1;
 }
 
 function bindTaskButtons(root, after) {
   root.querySelectorAll('[data-done]').forEach((b) => {
     b.onclick = async () => {
-      if (b.dataset.unknown) {
-        // 系統沒記到卡號：請錄卡人員依姓名、座位在卡機上找出來刪，並補記實際刪掉的卡號
-        const v = await openDialog('刪除卡號（卡號未登記）', '<p class="small">' + esc(b.dataset.desc) + '</p>' +
-          '<p class="small">請依姓名、座位在卡機上找到這個人的卡並刪除，再輸入刪掉的卡號。</p>' +
-          '<div class="field"><label for="ukCard">實際刪掉的卡號（8 位）</label><input id="ukCard" name="card" class="card-input" inputmode="numeric" autocomplete="off" pattern="\\d{8}|\\d{10}"></div>' +
-          '<label class="check"><input type="checkbox" name="notOnMachine"> <span>卡機上沒有這個人的卡</span></label>' +
-          '<div class="field"><label for="ukNote">說明（勾選上面時必填：怎麼確認的）</label><input id="ukNote" name="note"></div>', '已完成');
-        if (v && await act(b, 'task.done', { id: b.dataset.done, card: v.card, notOnMachine: !!v.notOnMachine, note: v.note }, '已完成')) after();
-        return;
-      }
-      const ok = await confirmDlg('確認已在卡機上完成？', b.dataset.desc, '已完成');
-      if (ok && await act(b, 'task.done', { id: b.dataset.done }, '已完成')) after();
+      // 核對：再輸入一次在卡機上打的內碼，和工作一致才算完成（卡機打錯的話卡會讀不到）
+      const v = await openDialog('確認已在卡機上完成', '<p>' + esc(b.dataset.desc) + '</p>' +
+        '<div class="field"><label for="dnCard">請輸入你剛才在卡機上輸入的內碼（核對用）</label><input id="dnCard" name="confirmCard" class="card-input" inputmode="numeric" autocomplete="off" required pattern="\\d{8}|\\d{10}"></div>', '已完成');
+      if (v && await act(b, 'task.done', { id: b.dataset.done, confirmCard: v.confirmCard }, '已完成')) after();
+    };
+  });
+  root.querySelectorAll('[data-fill]').forEach((b) => {
+    b.onclick = async () => {
+      const v = await openDialog('補內碼', '<p class="small">卡機只認 8 碼內碼。請學生帶學生證來用讀卡機讀，或從舊紀錄查到內碼。補上後錄卡人員才能到卡機刪除。</p>' +
+        '<div class="field"><label for="fcCard">內碼（8 碼，可用讀卡機）</label><input id="fcCard" name="card" class="card-input" inputmode="numeric" autocomplete="off" required pattern="\\d{8}|\\d{10}"></div>' +
+        '<div class="field"><label for="fcCard2">再輸入一次（核對）</label><input id="fcCard2" name="card2" class="card-input" inputmode="numeric" autocomplete="off" required pattern="\\d{8}|\\d{10}"></div>' +
+        '<div class="field"><label for="fcWhy">內碼來源</label><input id="fcWhy" name="reason" required placeholder="例：學生帶學生證來讀卡、舊表紀錄"></div>', '儲存');
+      if (v && await act(b, 'task.setCard', { id: b.dataset.fill, card: v.card, card2: v.card2, reason: v.reason }, '已補內碼，已通知錄卡人員')) after();
+    };
+  });
+  root.querySelectorAll('[data-never]').forEach((b) => {
+    b.onclick = async () => {
+      const v = await reasonDlg('從未設卡，取消刪卡工作', '請說明為什麼確定這個人從沒在卡機上設過卡（會記在 LOG）', '取消這筆工作');
+      if (v && await act(b, 'task.cancelUnknown', { id: b.dataset.never, reason: v.reason }, '已取消')) after();
     };
   });
 }

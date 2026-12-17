@@ -32,7 +32,7 @@
   "confirm": {
     "to": "m1149004@example.edu",
     "subject": "[Lab0306] 請確認是否仍在使用（2027-02-15 前回覆）",
-    "body": "Alex Lin 您好：\n為了讓座位給真正需要的人，請確認您是否仍在使用「臨時研究空間 Lab0306」（座位 4）：\nhttps://cgu-coic-asset.github.io/space/#/confirm/35d77e817015401e84abea6264480f09a8e88c86\n打開連結後按「我仍在使用」或「我不再使用，釋出座位」。請於 2027-02-15 前回覆；沒有回覆的，管理者可能會提前結束您的門禁。\n\n聯絡：space-office@example.edu　(03)211-8800 分機 2503\n\n本信由系統自動寄出，請勿直接回覆。",
+    "body": "Alex Lin 您好：\n為了讓座位給真正需要的人，請確認您是否仍在使用「臨時研究空間 Lab0306」（座位 4）：\nhttps://cgu-coic-asset.github.io/space/#/confirm/f49a2d6937a64a88b855a5f296ae7d91bf1f21cf\n打開連結後按「我仍在使用」或「我不再使用，釋出座位」。請於 2027-02-15 前回覆；沒有回覆的，管理者可能會提前結束您的門禁。\n\n聯絡：space-office@example.edu　(03)211-8800 分機 2503\n\n本信由系統自動寄出，請勿直接回覆。",
     "name": "空間門禁申請系統"
   },
   "watch": {

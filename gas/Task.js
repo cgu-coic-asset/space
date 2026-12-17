@@ -18,21 +18,14 @@ function taskDone_(payload, actor) {
   if (!task) throw new AppError('NOT_FOUND', '找不到工作 ' + payload.id);
   requireDuty_(actor, spacesByCode_()[task['空間']], [DUTY_GATE, DUTY_RECORDER]);
   if (task['狀態'] !== TASK_PENDING) throw new AppError('BAD_REQUEST', '這筆工作已經' + task['狀態']);
-  const done = { '狀態': TASK_DONE, '完成時間': now_(), '完成經手': actor.email };
-  // 卡號未登記的刪除工作：要填實際刪掉的卡號，或確認卡機上沒有這個人的卡（要寫原因）
-  if (task['類型'] === TASK_DEL && !task['卡號']) {
-    if (payload.notOnMachine) {
-      const why = String(payload.note || '').trim();
-      if (!why) throw new AppError('BAD_REQUEST', '請說明怎麼確認卡機上沒有這個人的卡');
-      done['備註'] = [task['備註'], '確認卡機上沒有：' + why].filter(Boolean).join('；');
-    } else {
-      const c = normalizeCard(payload.card);
-      if (!c.ok) throw new AppError('BAD_REQUEST', '這筆卡號未登記：請輸入在卡機上實際刪掉的卡號（8 位），或勾選「卡機上沒有這個人的卡」並說明');
-      done['卡號'] = c.card;
-      done['備註'] = [task['備註'], '卡號未登記，刪除時補記'].filter(Boolean).join('；');
-    }
+  // 卡機只認 8 碼內碼：沒有內碼的工作做不了，要先補內碼
+  if (!task['卡號']) throw new AppError('BAD_REQUEST', '這筆工作還沒有內碼，無法到卡機操作；請門禁管理人或 Admin 先補內碼');
+  // 核對：錄卡人員再輸入一次在卡機上打的內碼，一致才算完成（避免卡機上打錯、系統卻記成完成）
+  const typed = normalizeCard(payload.confirmCard);
+  if (!typed.ok || typed.card !== task['卡號']) {
+    throw new AppError('BAD_REQUEST', '核對不符：你輸入的內碼和這筆工作的內碼 ' + task['卡號'] + ' 不一致，請回卡機確認輸入的是否正確');
   }
-  const t = updateRow_(sh, task, done, actor);
+  const t = updateRow_(sh, task, { '狀態': TASK_DONE, '完成時間': now_(), '完成經手': actor.email }, actor);
   writeLog_(actor, '卡機工作完成', '卡機工作', task['工作編號'], t.before, t.after, task['類型'] + ' ' + task['卡號'], '網頁');
 
   const tasksAfter = readRows_(sh);
@@ -50,6 +43,58 @@ function taskDone_(payload, actor) {
       sendMail_(dutyEmails_(space, DUTY_ITEMS), mailItemsWaiting(u.row, space, adminUrl_('reg/' + reg['單號'])));
     }
     if (res.ended) sendMail_(u.row['Email'], mailEnded(u.row, space));
+  }
+  if (String(task['來源單號']).charAt(0) === 'C') settleChangesFor_('', actor);
+  return { task: publicRow_(t.row) };
+}
+
+/**
+ * 補內碼（門禁管理人、Admin）：「卡號未登記」的刪除工作要先補上內碼，錄卡人員才能到卡機刪除。
+ * 內碼同時記回登記單（卡號、機上卡號），之後查詢得到。payload：{ id, card, reason }
+ */
+function taskSetCard_(payload, actor) {
+  const sh = taskSheet_();
+  const task = findRow_(sh, '工作編號', String(payload.id || ''));
+  if (!task) throw new AppError('NOT_FOUND', '找不到工作 ' + payload.id);
+  requireDuty_(actor, spacesByCode_()[task['空間']], DUTY_GATE);
+  if (task['狀態'] !== TASK_PENDING || task['卡號']) throw new AppError('BAD_REQUEST', '這筆工作已經有內碼或已經處理');
+  const c = normalizeCard(payload.card);
+  if (!c.ok) throw new AppError('BAD_REQUEST', c.error);
+  const c2 = normalizeCard(payload.card2);
+  if (!c2.ok || c2.card !== c.card) throw new AppError('BAD_REQUEST', '兩次輸入的內碼不一致，請再確認一次');
+  const reason = String(payload.reason || '').trim();
+  if (!reason) throw new AppError('BAD_REQUEST', '請填內碼的來源（例：學生帶學生證來讀卡、舊表紀錄）');
+  const t = updateRow_(sh, task, { '卡號': c.card, '備註': [task['備註'], '補內碼：' + reason].filter(Boolean).join('；') }, actor);
+  const reg = findRow_(regSheet_(), '單號', task['登記單號']);
+  if (reg) {
+    const ch = { '機上卡號': withMachineCard(reg, c.card, true) };
+    if (!reg['卡號']) ch['卡號'] = c.card;
+    const u = updateRow_(regSheet_(), reg, ch, actor);
+    writeLog_(actor, '補內碼', '登記單', reg['單號'], u.before, u.after, reason, '網頁');
+  }
+  writeLog_(actor, '補內碼', '卡機工作', task['工作編號'], t.before, t.after, reason, '網頁');
+  notifyTasks_([t.row]);
+  return { task: publicRow_(t.row) };
+}
+
+/**
+ * 取消沒有內碼的刪除工作（只限 Admin）：確定這個人從沒在卡機上設過卡時用，要寫原因。
+ * 登記單沒有其他待處理的工作時就結束。
+ */
+function taskCancelUnknown_(payload, actor) {
+  const sh = taskSheet_();
+  const task = findRow_(sh, '工作編號', String(payload.id || ''));
+  if (!task) throw new AppError('NOT_FOUND', '找不到工作 ' + payload.id);
+  if (task['狀態'] !== TASK_PENDING || task['類型'] !== TASK_DEL || task['卡號']) throw new AppError('BAD_REQUEST', '只有還沒有內碼的刪除工作可以這樣取消');
+  const reason = String(payload.reason || '').trim();
+  if (!reason) throw new AppError('BAD_REQUEST', '請說明為什麼確定這個人沒有在卡機上設過卡');
+  const t = updateRow_(sh, task, { '狀態': TASK_CANCELLED, '完成時間': now_(), '完成經手': actor.email, '備註': [task['備註'], '取消（從未設卡）：' + reason].filter(Boolean).join('；') }, actor);
+  writeLog_(actor, '取消刪卡工作（從未設卡）', '卡機工作', task['工作編號'], t.before, t.after, reason, '網頁');
+  const reg = findRow_(regSheet_(), '單號', task['登記單號']);
+  if (reg && reg['狀態'] === REG_WAIT_DELETE && !pendingFor(readRows_(sh), reg['單號']).length && !machineCards(reg).length) {
+    const u = updateRow_(regSheet_(), reg, { '狀態': REG_ENDED, '終止時間': now_() }, actor);
+    writeLog_(actor, '結束登記', '登記單', reg['單號'], u.before, u.after, reason, '網頁');
+    sendMail_(u.row['Email'], mailEnded(u.row, spacesByCode_()[reg['空間']] || {}));
   }
   if (String(task['來源單號']).charAt(0) === 'C') settleChangesFor_('', actor);
   return { task: publicRow_(t.row) };

@@ -55,8 +55,14 @@ function activate(sim, sid, seat, card) {
   ok(sim.call('reg.approve', { id, seat }, SEC));
   ok(sim.call('reg.readCard', { id, card, identityChecked: true }, GATE));
   const task = ok(sim.call('task.list', { space: 'Lab0306' }, WORKER)).rows.find((t) => t['登記單號'] === id);
-  ok(sim.call('task.done', { id: task['工作編號'] }, WORKER));
+  ok(doneTask(sim, task['工作編號'], WORKER));
   return id;
+}
+
+/** 錄卡人員按完成：要再輸入一次在卡機上打的內碼（這裡用工作上的卡號）。 */
+function doneTask(sim, id, email, typed) {
+  const t = sim.rows('DATA', '卡機工作').find((x) => x['工作編號'] === id);
+  return sim.call('task.done', { id, confirmCard: typed === undefined ? t['卡號'] : typed }, email);
 }
 
 const mailTo = (sim, email) => sim.mails.filter((m) => m.to.split(',').indexOf(email) !== -1);
@@ -99,7 +105,7 @@ test('新申請：從送出到開通、登記物品、到期刪卡結束', () =>
   assert.strictEqual(tasks[0]['類型'], '新增卡號');
 
   sim.mails.length = 0;
-  ok(sim.call('task.done', { id: tasks[0]['工作編號'] }, WORKER));
+  ok(doneTask(sim, tasks[0]['工作編號'], WORKER));
   let reg = ok(sim.call('reg.get', { id }, SEC)).reg;
   assert.strictEqual(reg['狀態'], '使用中');
   assert.strictEqual(reg['機上卡號'], '01234567');
@@ -131,7 +137,7 @@ test('新申請：從送出到開通、登記物品、到期刪卡結束', () =>
   const del = ok(sim.call('task.list', { space: 'Lab0306' }, GATE)).rows[0];
   assert.strictEqual(del['類型'], '刪除卡號');
   sim.mails.length = 0;
-  ok(sim.call('task.done', { id: del['工作編號'] }, GATE));
+  ok(doneTask(sim, del['工作編號'], GATE));
   reg = ok(sim.call('reg.get', { id }, SEC)).reg;
   assert.strictEqual(reg['狀態'], '已結束');
   assert.strictEqual(reg['機上卡號'], '');
@@ -208,7 +214,7 @@ test('換卡：送出就刪舊卡，核可後讀新卡、錄卡，結案換掉�
   err(sim.call('change.apply', { '學號': 'M1000001', '原因': '遺失 Lost' }, GATE), /處理中的換卡單/);
 
   // 舊卡先刪掉（不必等核可）
-  ok(sim.call('task.done', { id: tasks[0]['工作編號'] }, WORKER));
+  ok(doneTask(sim, tasks[0]['工作編號'], WORKER));
   assert.strictEqual(sim.rows('DATA', '登記單')[0]['機上卡號'], '');
   assert.strictEqual(sim.rows('DATA', '登記單')[0]['狀態'], '使用中');
 
@@ -219,7 +225,7 @@ test('換卡：送出就刪舊卡，核可後讀新卡、錄卡，結案換掉�
   assert.strictEqual(tasks.length, 1);
   assert.strictEqual(tasks[0]['類型'], '新增卡號');
   sim.mails.length = 0;
-  ok(sim.call('task.done', { id: tasks[0]['工作編號'] }, WORKER));
+  ok(doneTask(sim, tasks[0]['工作編號'], WORKER));
   const chg = ok(sim.call('change.get', { id: chgId }, SEC)).change;
   assert.strictEqual(chg['狀態'], '已完成');
   const after = sim.rows('DATA', '登記單')[0];
@@ -501,7 +507,7 @@ test('無人候補自動延長：第二順位到期沒人排隊就延一期；�
   ok(sim.call('reg.signed', { id: ex }, SEC));
   ok(sim.call('reg.approve', { id: ex, seat: '1' }, SEC));
   ok(sim.call('reg.readCard', { id: ex, card: '11111111', identityChecked: true }, GATE));
-  ok(sim.call('task.done', { id: sim.rows('DATA', '卡機工作')[0]['工作編號'] }, WORKER));
+  ok(doneTask(sim, sim.rows('DATA', '卡機工作')[0]['工作編號'], WORKER));
   const ms = activate(sim, 'M1000001', '2', '22222222');
   const end = sim.rows('DATA', '登記單').find((r) => r['單號'] === ex)['核准結束日'];
   // 到期前提醒說明自動延長規則
@@ -594,7 +600,7 @@ function migrated(sim, rows) {
   return sim.rows('DATA', '登記單').filter((r) => r['單號'].charAt(0) === 'M').map((r) => r['單號']);
 }
 
-test('沒有卡號也要刪卡：舊表複製來沒卡號的人結束時產生「卡號未登記」刪除工作，完成時要填實際刪掉的卡號', () => {
+test('沒有內碼也要刪卡：產生「需先補內碼」的刪除工作，補內碼之前錄卡人員不能完成', () => {
   const sim = ready();
   const [id] = migrated(sim, [[1, 'M1149201', '甲同學', '張賢宗', '', 'Accepted', '', 'a@example.edu', 'TW', '碩士', '', '', '', '', '']]);
   const d = ok(sim.call('dashboard', {}, SEC)).spaces.find((s) => s.code === 'Lab0306');
@@ -604,21 +610,49 @@ test('沒有卡號也要刪卡：舊表複製來沒卡號的人結束時產生�
   const t = sim.rows('DATA', '卡機工作')[0];
   assert.strictEqual(t['類型'], '刪除卡號');
   assert.strictEqual(t['卡號'], '');
-  err(sim.call('task.done', { id: t['工作編號'] }, WORKER), /實際刪掉的卡號/);
-  err(sim.call('task.done', { id: t['工作編號'], notOnMachine: true }, WORKER), /說明/);
-  ok(sim.call('task.done', { id: t['工作編號'], card: '0012345600' }, WORKER));
-  assert.strictEqual(sim.rows('DATA', '卡機工作')[0]['卡號'], '00123456', '補記實際刪掉的卡號');
+  err(sim.call('task.done', { id: t['工作編號'], confirmCard: '12345678' }, WORKER), /還沒有內碼/);
+  err(sim.call('task.setCard', { id: t['工作編號'], card: '00123456', card2: '00123456', reason: '讀卡' }, WORKER), /不是/);
+  err(sim.call('task.setCard', { id: t['工作編號'], card: '00123456', card2: '00123456' }, GATE), /來源/);
+  err(sim.call('task.setCard', { id: t['工作編號'], card: '00123456', card2: '00123465', reason: '讀卡' }, GATE), /不一致/);
+  ok(sim.call('task.setCard', { id: t['工作編號'], card: '0012345600', card2: '0012345600', reason: '學生帶學生證來讀卡' }, GATE));
+  assert.strictEqual(sim.rows('DATA', '卡機工作')[0]['卡號'], '00123456');
+  assert.strictEqual(sim.rows('DATA', '登記單')[0]['卡號'], '00123456', '內碼記回登記單');
+  err(doneTask(sim, t['工作編號'], WORKER, '00123457'), /核對不符/);
+  ok(doneTask(sim, t['工作編號'], WORKER));
   assert.strictEqual(sim.rows('DATA', '登記單')[0]['狀態'], '已結束');
 });
 
-test('卡機上確認沒有這張卡：勾選並說明才能完成', () => {
+test('從未設卡：只有 Admin 能取消沒有內碼的刪除工作，要寫原因', () => {
   const sim = ready();
   const [id] = migrated(sim, [[1, 'M1149201', '甲同學', '張賢宗', '', 'Accepted', '', 'a@example.edu', 'TW', '碩士', '', '', '', '', '']]);
   ok(sim.call('reg.cancel', { id, reason: '重複登記' }, SEC));
   const t = sim.rows('DATA', '卡機工作')[0];
-  ok(sim.call('task.done', { id: t['工作編號'], notOnMachine: true, note: '依姓名與座位查卡機，沒有這個人' }, GATE));
-  assert.ok(sim.rows('DATA', '卡機工作')[0]['備註'].includes('確認卡機上沒有'));
+  err(sim.call('task.cancelUnknown', { id: t['工作編號'], reason: 'x' }, GATE), /權限/);
+  err(sim.call('task.cancelUnknown', { id: t['工作編號'] }, SEC), /說明/);
+  ok(sim.call('task.cancelUnknown', { id: t['工作編號'], reason: '舊表重複列，這個人從未發卡' }, SEC));
+  assert.strictEqual(sim.rows('DATA', '卡機工作')[0]['狀態'], '已取消');
   assert.strictEqual(sim.rows('DATA', '登記單')[0]['狀態'], '已結束');
+});
+
+test('錄卡核對：完成時輸入的內碼和工作不一致就擋下', () => {
+  const sim = ready();
+  const id = queued(sim, 'M1149001');
+  ok(sim.call('reg.approve', { id, seat: '1' }, SEC));
+  ok(sim.call('reg.readCard', { id, card: '11112222', identityChecked: true }, GATE));
+  const t = sim.rows('DATA', '卡機工作')[0];
+  err(sim.call('task.done', { id: t['工作編號'] }, WORKER), /核對不符/);
+  err(doneTask(sim, t['工作編號'], WORKER, '11112223'), /核對不符/);
+  assert.strictEqual(sim.rows('DATA', '登記單')[0]['狀態'], '待錄卡');
+  ok(doneTask(sim, t['工作編號'], WORKER, '1111222200'));
+  assert.strictEqual(sim.rows('DATA', '登記單')[0]['狀態'], '使用中');
+});
+
+test('直接修改不能清空流程中單子的卡號', () => {
+  const sim = ready();
+  const id = activate(sim, 'M1149001', '1', '11112222');
+  err(sim.call('reg.adminEdit', { id, fields: { '卡號': '' }, reason: 'x' }, SUPER), /不能清空/);
+  err(sim.call('reg.adminEdit', { id, fields: { '機上卡號': '' }, reason: 'x' }, SUPER), /不能清空/);
+  ok(sim.call('reg.adminEdit', { id, fields: { '卡號': '11112233', '機上卡號': '11112233' }, reason: '原本打錯一碼' }, SUPER));
 });
 
 test('補／改卡號（Admin、Super）：卡機上已是這張只改紀錄；要到卡機設定就產生新增工作；舊卡可要求刪除', () => {
@@ -627,19 +661,19 @@ test('補／改卡號（Admin、Super）：卡機上已是這張只改紀錄；�
     [1, 'M1149201', '甲同學', '張賢宗', '', 'Accepted', '', 'a@example.edu', 'TW', '碩士', '', '', '', '', ''],
     [2, 'M1149202', '乙同學', '張賢宗', 11112222, 'Accepted', '', 'b@example.edu', 'TW', '碩士', '', '', '', '', ''],
   ]);
-  err(sim.call('reg.setCard', { id: a, card: '22223333', mode: 'onMachine', reason: 'x' }, GATE), /權限/);
-  err(sim.call('reg.setCard', { id: a, card: '22223333', mode: 'onMachine' }, SEC), /原因/);
-  err(sim.call('reg.setCard', { id: a, card: '11112222', mode: 'onMachine', reason: '補卡號' }, SEC), /目前登記在/);
-  ok(sim.call('reg.setCard', { id: a, card: '22223333', mode: 'onMachine', reason: '舊表沒填，看卡機補上' }, SEC));
+  err(sim.call('reg.setCard', { id: a, card: '22223333', card2: '22223333', mode: 'onMachine', reason: 'x' }, GATE), /權限/);
+  err(sim.call('reg.setCard', { id: a, card: '22223333', card2: '22223333', mode: 'onMachine' }, SEC), /原因/);
+  err(sim.call('reg.setCard', { id: a, card: '11112222', card2: '11112222', mode: 'onMachine', reason: '補卡號' }, SEC), /目前登記在/);
+  ok(sim.call('reg.setCard', { id: a, card: '22223333', card2: '22223333', mode: 'onMachine', reason: '舊表沒填，看卡機補上' }, SEC));
   let ra = sim.rows('DATA', '登記單').find((r) => r['單號'] === a);
   assert.strictEqual(ra['卡號'], '22223333');
   assert.strictEqual(ra['機上卡號'], '22223333');
   assert.strictEqual(sim.rows('DATA', '卡機工作').length, 0, '只改紀錄，不產生工作');
   // 乙：舊表卡號打錯，正確的卡要設到卡機，錯的那張也從卡機刪掉
-  ok(sim.call('reg.setCard', { id: b, card: '11113333', mode: 'toMachine', removeOld: true, reason: '舊表卡號錯' }, SEC));
+  ok(sim.call('reg.setCard', { id: b, card: '11113333', card2: '11113333', mode: 'toMachine', removeOld: true, reason: '舊表卡號錯' }, SEC));
   const tasks = sim.rows('DATA', '卡機工作');
   assert.deepStrictEqual(tasks.map((t) => t['類型'] + ' ' + t['卡號']).sort(), ['刪除卡號 11112222', '新增卡號 11113333']);
-  tasks.forEach((t) => ok(sim.call('task.done', { id: t['工作編號'] }, WORKER)));
+  tasks.forEach((t) => ok(doneTask(sim, t['工作編號'], WORKER)));
   const rb = sim.rows('DATA', '登記單').find((r) => r['單號'] === b);
   assert.strictEqual(rb['機上卡號'], '11113333');
   assert.ok(ok(sim.call('log.list', { q: b }, SUPER)).rows.some((r) => r['動作'] === '補改卡號'));

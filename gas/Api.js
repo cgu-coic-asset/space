@@ -51,6 +51,8 @@ function actions_() {
     'change.readCard': { perm: 'manage.work', write: true, handler: changeReadCard_ },
     'change.cancel': { perm: 'reg.cancel', write: true, handler: changeCancel_ },
     'task.done': { perm: 'manage.work', write: true, handler: taskDone_ },
+    'task.setCard': { perm: 'manage.work', write: true, handler: taskSetCard_ },
+    'task.cancelUnknown': { perm: 'reg.cancel', write: true, handler: taskCancelUnknown_ },
     'item.add': { perm: 'manage.work', write: true, handler: itemAdd_ },
     'item.return': { perm: 'manage.work', write: true, handler: itemReturn_ },
     // 設定

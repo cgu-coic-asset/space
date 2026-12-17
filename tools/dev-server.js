@@ -45,11 +45,15 @@ if (process.argv.indexOf('--demo') !== -1) {
   const e = apply('M1149005', '林美玲'); scan(e); sim.call('reg.signed', { id: e }, 'sec@example.edu'); sim.call('reg.approve', { id: e, seat: '5' }, 'sec@example.edu');
   sim.call('reg.readCard', { id: e, card: '07654321', identityChecked: true }, 'gate@example.edu');
   const t = sim.rows('DATA', '卡機工作').find((x) => x['登記單號'] === e);
-  sim.call('task.done', { id: t['工作編號'] }, 'worker@example.edu');
+  sim.call('task.done', { id: t['工作編號'], confirmCard: t['卡號'] }, 'worker@example.edu');
   sim.call('item.add', { regId: e, category: 'CHAIR', code: '152' }, 'office@example.edu');
   sim.call('item.add', { regId: e, category: 'LOCKER', code: '3F-L056' }, 'office@example.edu');
   // 候補中（排在前面的都核可完才交簽名表，示範依序核可）
   const b = apply('M1149002', '李小華'); scan(b); sim.call('reg.signed', { id: b }, 'sec@example.edu');
+  // 舊表複製來、沒有內碼的一位（示範「使用中但沒有卡號」與「需先補內碼」）
+  const H = ['Seat No', 'ID', 'Name', 'Advisor', 'CARD ID Number', 'RSVP status', 'Notes', '學生email', '國籍', '身分', '入學', '備註', '桌子', '椅子', 'Locker'];
+  sim.run("setLegacySheetId('" + sim.legacySheet('Lab0306', [H, ['10', 'M1149010', '周舊生', '張賢宗', '', 'Accepted', '', 'm1149010@example.edu', 'TW', '碩士', '', '', '', '', '']], []) + "')");
+  sim.call('migrate.commit', { space: 'Lab0306' }, SUPER);
   sim.mails.length = 0;
 }
 

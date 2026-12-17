@@ -337,6 +337,8 @@ function regSetCard_(payload, actor) {
   if (['onMachine', 'toMachine'].indexOf(payload.mode) === -1) throw new AppError('BAD_REQUEST', '請選卡機上的狀況');
   const c = normalizeCard(payload.card);
   if (!c.ok) throw new AppError('BAD_REQUEST', c.error);
+  const c2 = normalizeCard(payload.card2);
+  if (!c2.ok || c2.card !== c.card) throw new AppError('BAD_REQUEST', '兩次輸入的內碼不一致，請再確認一次');
   const conflict = cardConflict(readRows_(regSheet_()), readRows_(changeSheet_()), c.card, reg['學號']);
   if (conflict) throw new AppError('DUPLICATE', '卡號 ' + c.card + ' 目前登記在 ' + conflict['姓名'] + '（' + conflict['學號'] + '，' + conflict['單號'] + '）名下');
   const old = reg['卡號'];
@@ -402,6 +404,11 @@ function regAdminEdit_(payload, actor) {
     if (f === '座位') v = v.toUpperCase();
     changes[f] = v;
   });
+  // 還在流程中的單，內碼只能改、不能清空：卡機只認內碼，清空之後就沒辦法到卡機刪卡
+  if ([REG_WAIT_RECORD, REG_ACTIVE, REG_WAIT_DELETE].indexOf(reg['狀態']) !== -1) {
+    if ('卡號' in changes && !changes['卡號'] && reg['卡號']) errors.push('這張單還在使用流程中，卡號不能清空（只能改成正確的 8 碼）');
+    if ('機上卡號' in changes && !changes['機上卡號'] && reg['機上卡號']) errors.push('這張單還在使用流程中，卡機上的卡號不能清空；要刪卡請走結束流程');
+  }
   if (errors.length) throw new AppError('BAD_REQUEST', errors.join('；'));
   const r = updateRow_(regSheet_(), reg, changes, actor);
   if (!Object.keys(r.after).length) throw new AppError('BAD_REQUEST', '沒有任何改變');
