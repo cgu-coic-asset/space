@@ -53,6 +53,13 @@ function categories_() {
   return activeList_(categorySheet_()).map(function (r) { return { code: r['代碼'], name: r['名稱'] }; });
 }
 
+/** 身分 → 順位對照（「身分順位」分頁；空白用預設）。 */
+function tierMap_() {
+  const out = {};
+  readRows_(tierSheet_()).forEach(function (r) { if (r['身分']) out[r['身分']] = String(r['順位']) === '1' ? '1' : '2'; });
+  return out;
+}
+
 function findReg_(id) {
   const r = findRow_(regSheet_(), '單號', String(id || '').trim().toUpperCase());
   if (!r) throw new AppError('NOT_FOUND', '找不到登記單 ' + id);

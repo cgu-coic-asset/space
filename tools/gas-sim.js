@@ -140,7 +140,7 @@ function createSim(opts) {
       computeDigest: (alg, text) => Array.from(crypto.createHash('md5').update(String(text)).digest()).map((b) => (b > 127 ? b - 256 : b)),
       base64Decode: (s) => Array.from(Buffer.from(s, 'base64')),
       base64Encode: (bytes) => Buffer.from(bytes.map((b) => b & 0xff)).toString('base64'),
-      newBlob: blob,
+      newBlob: blob, getUuid: () => crypto.randomUUID(),
     },
     PropertiesService: { getScriptProperties: () => ({
       getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); },

@@ -34,16 +34,44 @@ function runDaily_(today) {
   const items = readRows_(itemSheet_());
   plan.reminds.forEach(function (reg) {
     const space = spaces[reg['空間']] || {};
-    if (sendMail_(reg['Email'], mailRemind(reg, space, itemsText(itemsOfReg(items, reg['單號'], true))))) {
+    const auto = settingYes(settings_(), regTier(reg) === '2' ? '第二順位無人候補自動延長' : '第一順位無人候補自動延長');
+    if (sendMail_(reg['Email'], mailRemind(reg, space, itemsText(itemsOfReg(items, reg['單號'], true)), auto))) {
       updateRow_(regSheet_(), findReg_(reg['單號']), { '到期提醒': reg['核准結束日'] }, actor);
       report.reminded++;
     }
   });
 
+  plan.readReminds.forEach(function (reg) {
+    const space = spaces[reg['空間']] || {};
+    if (sendMail_(reg['Email'], mailReadRemind(reg, space, readDeadline(reg, settings_())))) {
+      updateRow_(regSheet_(), findReg_(reg['單號']), { '讀卡提醒': 'Y' }, actor);
+    }
+  });
+  report.readVoided = 0;
+  plan.readTimeouts.forEach(function (reg) {
+    endReg_(findReg_(reg['單號']), '逾期未讀卡（核可後 ' + settingInt(settings_(), '讀卡保留天數') + ' 天）', actor, '排程');
+    report.readVoided++;
+  });
+
+  report.extended = 0;
   plan.expires.forEach(function (reg) {
+    const space = spaces[reg['空間']] || {};
+    const queue = approvalQueue(readRows_(regSheet_()), reg['空間']).length;
+    const ext = autoExtendEnd(reg, space, queue, settings_());
+    if (ext) {
+      const r = updateRow_(regSheet_(), findReg_(reg['單號']), { '核准結束日': ext, '到期提醒': '', '延長次數': String((parseInt(reg['延長次數'], 10) || 0) + 1) }, actor);
+      writeLog_(actor, '無人候補自動延長', '登記單', reg['單號'], r.before, r.after, '', '排程');
+      sendMail_(r.row['Email'], mailExtended(r.row, space));
+      notifyWatchers_(space, '自動延長 ' + reg['單號'] + ' ' + reg['姓名'], [
+        reg['單號'] + ' ' + reg['姓名'] + '（' + reg['學號'] + '）到期時沒有人候補，已自動延長至 ' + ext + '。'], adminUrl_('reg/' + reg['單號']));
+      report.extended++;
+      return;
+    }
     endReg_(findReg_(reg['單號']), '到期（' + reg['核准結束日'] + '）', actor, '排程');
     report.expired++;
   });
+
+  report.confirmSent = sendConfirmations_(today, actor);
 
   report.masked = maskExpired_(today, actor);
   report.digests = sendDigests_();
@@ -75,8 +103,24 @@ function sendStatusReports_() {
       queue: approvalQueue(regs, code),
       active: occupying(regs, code).sort(function (a, b) { return (parseInt(a['座位'], 10) || 999) - (parseInt(b['座位'], 10) || 999); }),
       changes: changed.map(function (r) { return r['單號'] + ' ' + r['姓名'] + '（' + r['學號'] + '）目前 ' + r['狀態']; }),
+      unconfirmed: unconfirmed(mine, today_()),
     };
     if (sendMail_(watcherEmails_(s), mailStatusReport(s, data, siteUrl_() + '#/admin'))) sent++;
+  });
+  return sent;
+}
+
+/** 每月使用確認：今天是使用確認日就寄給使用中的人（每人每期一次）。回傳寄出封數。 */
+function sendConfirmations_(today, actor) {
+  const period = confirmPeriodToday(today, settings_());
+  if (!period) return 0;
+  const spaces = spacesByCode_();
+  const deadline = addDays(today, settingInt(settings_(), '使用確認回覆天數'));
+  let sent = 0;
+  confirmTargets(readRows_(regSheet_()), period, today).forEach(function (reg) {
+    const code = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
+    const r = updateRow_(regSheet_(), findReg_(reg['單號']), { '確認期別': period, '確認期限': deadline, '確認碼': code, '確認結果': '' }, actor);
+    if (sendMail_(r.row['Email'], mailConfirmUse(r.row, spaces[reg['空間']] || {}, confirmUrl_(code), deadline))) sent++;
   });
   return sent;
 }
@@ -128,8 +172,11 @@ function sendDigests_() {
         { title: '待核可', lines: approvalQueue(regs, code).map(line) },
         { title: '換卡待核可', lines: openChanges.filter(function (c) { return c['狀態'] === CHG_WAIT_APPROVE; }).map(line) },
       ] },
+      { duty: [DUTY_APPROVER, DUTY_GATE], sections: [
+        { title: '未確認使用（過了回覆期限）', lines: unconfirmed(mine, today_()).map(function (r) { return line(r) + (r['座位'] ? ' 座位 ' + r['座位'] : '') + '（期限 ' + r['確認期限'] + '）'; }) },
+      ] },
       { duty: DUTY_GATE, sections: [
-        { title: '待讀卡', lines: mine.filter(function (r) { return r['狀態'] === REG_WAIT_READ; }).map(line) },
+        { title: '待讀卡', lines: mine.filter(function (r) { return r['狀態'] === REG_WAIT_READ; }).map(function (r) { return line(r) + '（' + readDeadline(r, settings_()) + ' 前）'; }) },
         { title: '換卡待讀卡', lines: openChanges.filter(function (c) { return c['狀態'] === CHG_WAIT_READ; }).map(line) },
       ] },
       { duty: [DUTY_GATE, DUTY_RECORDER], sections: [

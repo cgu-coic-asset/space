@@ -39,6 +39,7 @@ function setup() {
     seedList_(sys.getSheetByName('物品類別'), '代碼', DEFAULT_CATEGORIES.map(function (c, i) {
       return { '代碼': c.code, '名稱': c.name, '狀態': '啟用', '排序': String(i + 1) };
     }), report);
+    seedList_(sys.getSheetByName('身分順位'), '身分', IDENTITIES.map(function (x) { return { '身分': x, '順位': tierOf(x) }; }), report);
 
     appendRow_(logBook.getSheetByName('LOG'), {
       '時間': now_(), '操作者Email': Session.getEffectiveUser().getEmail(), '操作者姓名': '系統', '動作': '系統初始化',
@@ -183,6 +184,12 @@ var SETTING_NOTES = {
   '簽名表繳交天數': '申請後幾天內要交簽名表，逾期自動作廢',
   '個資保留年數': '單子終止後保留幾年，之後遮蔽個資、刪除掃描檔',
   '系統網址': '信件裡的連結；空白用 ' + DEFAULT_SITE_URL,
+  '預設第二順位最長使用月數': '空間沒設「第二順位最長使用月數」時用（交換生及其他）',
+  '讀卡保留天數': '核可後幾天內要來讀卡，逾期自動作廢、釋出名額（前 2 天寄提醒）',
+  '使用確認日': '每月幾號寄「仍在使用嗎？」確認信',
+  '使用確認回覆天數': '確認信寄出後幾天內要回覆，沒回覆列入「未確認使用」',
+  '第一順位無人候補自動延長': '是／否：到期時沒有人候補就自動再延一期',
+  '第二順位無人候補自動延長': '是／否：到期時沒有人候補就自動再延一期',
 };
 
 function seedSettings_(sh, report) {

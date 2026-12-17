@@ -131,7 +131,7 @@ function regMove_(payload, actor) {
   if (before.join(',') === res.order.join(',')) throw new AppError('BAD_REQUEST', '名次沒有改變');
   updateRowsWhere_(regSheet_(), function (r) {
     if (!(r['單號'] in res.changes)) return null;
-    const ch = { '排序': res.changes[r['單號']] };
+    const ch = Object.assign({}, res.changes[r['單號']]);
     if (r['單號'] === reg['單號']) ch['排序說明'] = reason.slice(0, 200);
     return ch;
   });
@@ -280,12 +280,45 @@ function regSetEnd_(payload, actor) {
     changes['核准起始日'] = start;
   }
   if (end < start) throw new AppError('BAD_REQUEST', '結束日不能早於起始日');
-  const limit = addMonthsInclusive(start, maxMonths(space, settings_()));
-  if (end > limit) throw new AppError('BAD_REQUEST', '使用期間最長 ' + maxMonths(space, settings_()) + ' 個月（結束日最晚 ' + limit + '）');
+  const months = maxMonths(space, settings_(), regTier(reg));
+  const limit = addMonthsInclusive(start, months);
+  if (end > limit) throw new AppError('BAD_REQUEST', '使用期間最長 ' + months + ' 個月（結束日最晚 ' + limit + '）');
   if (end !== reg['核准結束日']) changes['到期提醒'] = '';
   const r = updateRow_(regSheet_(), reg, changes, actor);
   writeLog_(actor, '改結束日', '登記單', reg['單號'], r.before, r.after, String(payload.reason || ''), '網頁');
   return { reg: publicRow_(r.row) };
+}
+
+/**
+ * 改學號（核可人或 Admin）：交換生拿到正式學號後換掉臨時編號，或更正打錯的學號。舊的記在「舊學號」，查詢用新舊都找得到。
+ * 這張單的卡機工作、借用物品上的學號一起更新。
+ */
+function regSetSid_(payload, actor) {
+  const reg = findReg_(payload.id);
+  requireDuty_(actor, spacesByCode_()[reg['空間']], DUTY_APPROVER);
+  if (isFinal(reg)) throw new AppError('BAD_REQUEST', '已經結束的單不能改學號');
+  const sid = normalizeStudentId(payload.sid);
+  if (!/^[A-Z0-9]{4,20}$/.test(sid)) throw new AppError('BAD_REQUEST', '學號只能是英文字母與數字');
+  if (sid === reg['學號']) throw new AppError('BAD_REQUEST', '學號沒有改變');
+  const other = readRows_(regSheet_()).find(function (r) { return r['單號'] !== reg['單號'] && normalizeStudentId(r['學號']) === sid && !isFinal(r) && r['空間'] === reg['空間']; });
+  if (other) throw new AppError('DUPLICATE', '學號 ' + sid + ' 在這個空間已有進行中的單（' + other['單號'] + '）');
+  const old = [reg['舊學號'], reg['學號']].filter(Boolean).join(',');
+  const r = updateRow_(regSheet_(), reg, { '學號': sid, '舊學號': old }, actor);
+  updateRowsWhere_(taskSheet_(), function (t) { return t['登記單號'] === reg['單號'] ? { '學號': sid } : null; });
+  updateRowsWhere_(itemSheet_(), function (i) { return i['登記單號'] === reg['單號'] ? { '學號': sid } : null; });
+  writeLog_(actor, '改學號', '登記單', reg['單號'], { 學號: reg['學號'] }, { 學號: sid }, String(payload.reason || ''), '網頁');
+  return { reg: publicRow_(r.row) };
+}
+
+/** 未確認使用的人再寄一次確認信（核可人、門禁管理人或 Admin）。 */
+function regRemindConfirm_(payload, actor) {
+  const reg = findReg_(payload.id);
+  const space = spacesByCode_()[reg['空間']];
+  requireDuty_(actor, space, [DUTY_APPROVER, DUTY_GATE]);
+  if (reg['狀態'] !== REG_ACTIVE || !reg['確認碼']) throw new AppError('BAD_REQUEST', '這張單目前沒有待回覆的使用確認');
+  sendMail_(reg['Email'], mailConfirmUse(reg, space, confirmUrl_(reg['確認碼']), reg['確認期限']));
+  writeLog_(actor, '再寄使用確認', '登記單', reg['單號'], '', '', '', '網頁');
+  return { ok: true };
 }
 
 function regNote_(payload, actor) {

@@ -442,3 +442,116 @@ test('沒有手機：可以申請，用 Email 查詢、報換卡；忘記單號�
   ok(sim.call('lookup.resend', { '學號': 'M1000001', Email: 'm1000001@cgu.edu.tw', _meta: { elapsed: 30 } }));
   assert.strictEqual(sim.mails.length, 0, '一小時超過 3 次就不寄');
 });
+
+test('交換生沒有學號：系統給臨時編號 X＋年份，用 Email 擋重複；拿到學號後改學號，新舊都查得到', () => {
+  const sim = ready();
+  const year = sim.today.slice(0, 4);
+  const res = ok(apply(sim, 'IGNORED', { '學號': '', '無學號': true, '身分': '短期交換學生 Exchange', 'Email': 'ex1@gmail.com',
+    '預計結束日': sim.run(`addMonthsInclusive('${sim.today}', 3)`) }));
+  assert.strictEqual(res.reg['學號'], 'X' + year + '001');
+  assert.strictEqual(res.reg['臨時編號'], '是');
+  err(apply(sim, 'IGNORED', { '學號': '', '無學號': true, 'Email': 'EX1@gmail.com' }), /處理中的申請/);
+  err(apply(sim, 'X' + year + '005'), /臨時編號/);
+  const id = res.reg['單號'];
+  ok(sim.call('reg.setSid', { id, sid: 'e1150001', reason: '拿到學號' }, SEC));
+  const reg = sim.rows('DATA', '登記單').find((r) => r['單號'] === id);
+  assert.strictEqual(reg['學號'], 'E1150001');
+  assert.strictEqual(reg['舊學號'], 'X' + year + '001');
+  assert.strictEqual(ok(sim.call('search', { q: 'X' + year + '001' }, OTHER)).people[0]['學號'], 'E1150001');
+  err(sim.call('reg.setSid', { id, sid: 'E1150002' }, GATE), /不是/);
+});
+
+test('順位：交換生等第二順位排在研究生之後；期間上限較短；調到最前面就算第一順位', () => {
+  const sim = ready({ capacity: '5' });
+  const ex = ok(apply(sim, 'E1150001', { '身分': '短期交換學生 Exchange', '預計結束日': sim.run(`addMonthsInclusive('${sim.today}', 3)`) })).reg['單號'];
+  err(apply(sim, 'E1150002', { '身分': 'TEEP' }), /最長 3 個月/);
+  ok(sim.call('reg.uploadScan', { id: ex, mime: 'image/png', data: 'iVBORw==' }, SEC));
+  ok(sim.call('reg.signed', { id: ex }, SEC));
+  const ms = queued(sim, 'M1000001'); // 晚交，但第一順位
+  const d = ok(sim.call('dashboard', {}, SEC)).spaces.find((s) => s.code === 'Lab0306');
+  assert.deepStrictEqual(d.queue.map((q) => q['單號']), [ms, ex]);
+  assert.deepStrictEqual(d.queue.map((q) => q['順位']), ['1', '2']);
+  err(sim.call('reg.approve', { id: ex, seat: '1' }, SEC), /請依候補排序/);
+  ok(sim.call('reg.move', { id: ex, to: 1, reason: '計畫急需' }, SEC));
+  assert.strictEqual(sim.rows('DATA', '登記單').find((r) => r['單號'] === ex)['順位'], '1');
+  ok(sim.call('reg.approve', { id: ex, seat: '1' }, SEC));
+});
+
+test('讀卡保留：核可後第 5 天提醒，超過 7 天自動作廢、釋出名額', () => {
+  const sim = ready();
+  const id = queued(sim, 'M1000001');
+  ok(sim.call('reg.approve', { id, seat: '1' }, SEC));
+  sim.mails.length = 0;
+  sim.run(`runDaily_(addDays('${sim.today}', 5))`);
+  assert.ok(mailTo(sim, 'm1000001@cgu.edu.tw').some((m) => m.subject.includes('前來讀卡')));
+  sim.mails.length = 0;
+  sim.run(`runDaily_(addDays('${sim.today}', 6))`);
+  assert.ok(!mailTo(sim, 'm1000001@cgu.edu.tw').length, '只提醒一次');
+  const rep = JSON.parse(sim.run(`JSON.stringify(runDaily_(addDays('${sim.today}', 8)))`));
+  assert.strictEqual(rep.readVoided, 1);
+  const r = sim.rows('DATA', '登記單')[0];
+  assert.strictEqual(r['狀態'], '已作廢');
+  assert.ok(mailTo(sim, SEC).some((m) => m.subject.includes('名額空出')));
+});
+
+test('無人候補自動延長：第二順位到期沒人排隊就延一期；有人排隊就照常刪卡；第一順位照常到期', () => {
+  const sim = ready({ capacity: '3' });
+  const ex = ok(apply(sim, 'E1150001', { '身分': '短期交換學生 Exchange', '預計結束日': sim.run(`addMonthsInclusive('${sim.today}', 3)`) })).reg['單號'];
+  ok(sim.call('reg.uploadScan', { id: ex, mime: 'image/png', data: 'iVBORw==' }, SEC));
+  ok(sim.call('reg.signed', { id: ex }, SEC));
+  ok(sim.call('reg.approve', { id: ex, seat: '1' }, SEC));
+  ok(sim.call('reg.readCard', { id: ex, card: '11111111', identityChecked: true }, GATE));
+  ok(sim.call('task.done', { id: sim.rows('DATA', '卡機工作')[0]['工作編號'] }, WORKER));
+  const ms = activate(sim, 'M1000001', '2', '22222222');
+  const end = sim.rows('DATA', '登記單').find((r) => r['單號'] === ex)['核准結束日'];
+  // 到期前提醒說明自動延長規則
+  sim.mails.length = 0;
+  sim.run(`runDaily_(addDays('${end}', -10))`);
+  assert.ok(mailTo(sim, 'e1150001@cgu.edu.tw').some((m) => m.body.includes('自動為您延長')));
+  sim.mails.length = 0;
+  const rep = JSON.parse(sim.run(`JSON.stringify(runDaily_(addDays('${end}', 1)))`));
+  assert.strictEqual(rep.extended, 1);
+  const after = sim.rows('DATA', '登記單').find((r) => r['單號'] === ex);
+  assert.strictEqual(after['狀態'], '使用中');
+  assert.strictEqual(after['核准結束日'], sim.run(`addMonthsInclusive(addDays('${end}', 1), 3)`));
+  assert.ok(mailTo(sim, 'e1150001@cgu.edu.tw').some((m) => m.subject.includes('已延長')));
+  // 研究生（第一順位）預設不自動延長
+  const msEnd = sim.rows('DATA', '登記單').find((r) => r['單號'] === ms)['核准結束日'];
+  sim.run(`runDaily_(addDays('${msEnd}', 1))`);
+  assert.strictEqual(sim.rows('DATA', '登記單').find((r) => r['單號'] === ms)['狀態'], '待刪卡');
+  // 有人排隊時，第二順位到期就照常刪卡
+  queued(sim, 'M1000009');
+  sim.patch('DATA', '登記單', '單號', ex, { '核准結束日': sim.run(`addDays('${sim.today}', 1)`) });
+  sim.run(`runDaily_(addDays('${sim.today}', 2))`);
+  assert.strictEqual(sim.rows('DATA', '登記單').find((r) => r['單號'] === ex)['狀態'], '待刪卡');
+});
+
+test('每月使用確認：寄確認連結，回「仍在使用」或「不再使用」；過期沒回的列入未確認', () => {
+  const sim = ready();
+  const a = activate(sim, 'M1000001', '1', '11111111');
+  const b = activate(sim, 'M1000002', '2', '22222222');
+  const c = activate(sim, 'M1000003', '3', '33333333');
+  const first = sim.run(`addMonthsInclusive(addDays('${sim.today}', 20).slice(0, 8) + '01', 1)`).slice(0, 8) + '01';
+  sim.mails.length = 0;
+  const rep = JSON.parse(sim.run(`JSON.stringify(runDaily_('${first}'))`));
+  assert.strictEqual(rep.confirmSent, 3);
+  const code = (email) => /#\/confirm\/([0-9a-f]{40})/.exec(mailTo(sim, email)[0].body)[1];
+  const info = ok(sim.call('confirm.get', { code: code('m1000001@cgu.edu.tw') }));
+  assert.strictEqual(info['單號'], a);
+  ok(sim.call('confirm.answer', { code: code('m1000001@cgu.edu.tw'), answer: 'keep' }));
+  ok(sim.call('confirm.answer', { code: code('m1000002@cgu.edu.tw'), answer: 'release' }));
+  const rows = sim.rows('DATA', '登記單');
+  assert.strictEqual(rows.find((r) => r['單號'] === a)['確認結果'], '仍在使用');
+  assert.strictEqual(rows.find((r) => r['單號'] === b)['狀態'], '待刪卡');
+  err(sim.call('confirm.get', { code: 'short' }), /失效/);
+  // 同一期不再寄
+  assert.strictEqual(JSON.parse(sim.run(`JSON.stringify(runDaily_('${first}'))`)).confirmSent, 0);
+  // 過期沒回覆：列入未確認，可以再寄
+  const later = sim.run(`addDays('${first}', 15)`);
+  sim.run(`runDaily_('${later}')`);
+  const unc = sim.run(`JSON.stringify(unconfirmed(readRows_(regSheet_()), '${later}').map(function (r) { return r['單號']; }))`);
+  assert.deepStrictEqual(JSON.parse(unc), [c]);
+  sim.mails.length = 0;
+  ok(sim.call('reg.remindConfirm', { id: c }, GATE));
+  assert.ok(mailTo(sim, 'm1000003@cgu.edu.tw')[0].subject.includes('仍在使用'));
+});

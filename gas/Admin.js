@@ -76,7 +76,9 @@ function spaceSave_(payload, actor) {
 }
 
 function settingsGet_() {
+  const tiers = readRows_(tierSheet_());
   return {
+    tiers: tiers.length ? tiers.map(publicRow_) : IDENTITIES.map(function (x) { return { '身分': x, '順位': tierOf(x) }; }),
     settings: readRows_(settingSheet_()).map(publicRow_),
     advisors: readRows_(advisorSheet_()).map(publicRow_),
     categories: readRows_(categorySheet_()).map(publicRow_),
@@ -93,7 +95,8 @@ function settingsSave_(payload, actor) {
     const rows = readRows_(sh);
     Object.keys(payload.settings).forEach(function (k) {
       const v = String(payload.settings[k] || '').trim();
-      if (k !== '系統網址' && v && !(parseInt(v, 10) > 0)) throw new AppError('BAD_REQUEST', k + ' 要是正整數');
+      if (YES_NO_SETTINGS.indexOf(k) !== -1) { if (['是', '否'].indexOf(v) === -1) throw new AppError('BAD_REQUEST', k + ' 只能填「是」或「否」'); }
+      else if (k !== '系統網址' && v && !(parseInt(v, 10) > 0)) throw new AppError('BAD_REQUEST', k + ' 要是正整數');
       const row = rows.find(function (r) { return r['鍵'] === k; });
       if (row) {
         const r = updateRow_(sh, row, { '值': v }, actor);
@@ -107,6 +110,14 @@ function settingsSave_(payload, actor) {
   if (payload.advisors) replaceList_(advisorSheet_(), '指導教授', payload.advisors.map(function (a) {
     return { '中文': String(a['中文'] || '').trim(), '英文': String(a['英文'] || '').trim(), '狀態': a['狀態'] === '停用' ? '停用' : '啟用' };
   }).filter(function (a) { return a['中文']; }), actor);
+  if (payload.tiers) {
+    const rows = payload.tiers.map(function (t) { return { '身分': String(t['身分'] || '').trim(), '順位': String(t['順位']) === '1' ? '1' : '2' }; })
+      .filter(function (t) { return t['身分']; });
+    const before = readRows_(tierSheet_()).map(publicRow_);
+    deleteRowsWhere_(tierSheet_(), function () { return true; });
+    appendRows_(tierSheet_(), rows);
+    writeLog_(actor, '修改身分順位', '身分順位', '', before, rows, '', '網頁');
+  }
   if (payload.categories) replaceList_(categorySheet_(), '物品類別', payload.categories.map(function (c) {
     return { '代碼': normalizeCategory(c['代碼']), '名稱': String(c['名稱'] || '').trim(), '狀態': c['狀態'] === '停用' ? '停用' : '啟用' };
   }).filter(function (c) { return c['代碼']; }), actor);

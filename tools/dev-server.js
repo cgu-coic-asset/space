@@ -5,6 +5,7 @@
  *   ericckfeng@gmail.com（Super）、sec@cgu.edu.tw（Admin，核可人）、gate@cgu.edu.tw（門禁管理人）、
  *   worker@gmail.com（錄卡人員）、office@cgu.edu.tw（物品登記人）
  * 加 --demo 會先放幾筆示範資料（各狀態各一張）。
+ * 用某個日期跑每日排程：/__daily?d=2027-02-01（到期、讀卡逾期、每月使用確認）。
  */
 const http = require('http');
 const fs = require('fs');
@@ -74,6 +75,15 @@ http.createServer((req, res) => {
   if (url === '/config.json') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ apiUrl: '/api', dev: true, siteUrl: 'http://localhost:' + port + '/' }));
+    return;
+  }
+  // 用指定日期跑每日排程（測試到期、讀卡逾期、每月使用確認）：/__daily?d=2027-02-01
+  if (url === '/__daily') {
+    const d = /[?&]d=(\d{4}-\d{2}-\d{2})/.exec(req.url);
+    let out;
+    try { out = sim.run('JSON.stringify(runDaily_(' + JSON.stringify(d ? d[1] : sim.run('today_()')) + '))'); } catch (e) { out = JSON.stringify({ error: String(e) }); }
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(out);
     return;
   }
   if (url === '/__mails') {

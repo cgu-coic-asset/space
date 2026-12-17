@@ -7,11 +7,11 @@ function publicInit_() {
   const spaces = spaces_().map(function (s) {
     return {
       code: s['空間代碼'], name: s['名稱'], nameEn: s['英文名稱'], open: isOpen(s),
-      maxMonths: maxMonths(s, settings_()), terms: s['使用規範'], termsEn: s['使用規範英文'],
+      maxMonths: maxMonths(s, settings_()), maxMonths2: maxMonths(s, settings_(), '2'), terms: s['使用規範'], termsEn: s['使用規範英文'],
       contactEmail: s['聯絡信箱'], contactPhone: s['聯絡電話'], signers: signerList(s),
     };
   });
-  return { spaces: spaces, advisors: advisors_(), identities: IDENTITIES, reasons: CHANGE_REASONS, today: today_() };
+  return { spaces: spaces, advisors: advisors_(), identities: IDENTITIES, tiers: tierMap_(), reasons: CHANGE_REASONS, today: today_() };
 }
 
 function regApply_(payload, actor) {
@@ -22,7 +22,8 @@ function regApply_(payload, actor) {
   }
   const space = spacesByCode_()[payload['空間']];
   const today = today_();
-  const v = validateApplication(payload, space, today, settings_());
+  const tier = tierOf(String(payload['身分'] || ''), tierMap_());
+  const v = validateApplication(payload, space, today, settings_(), tier);
   if (!v.ok) throw new AppError('BAD_REQUEST', v.errors.join('；'), { errors: v.errors });
 
   const sh = regSheet_();
@@ -40,7 +41,10 @@ function regApply_(payload, actor) {
     });
     if (rate) throw new AppError('BAD_REQUEST', rate);
   }
-  const open = openRegFor(regs, v.data['學號'], space['空間代碼']);
+  if (!v.data['學號']) v.data['學號'] = nextTempSid(regs.map(function (r) { return r['學號']; }), today.slice(0, 4));
+  const open = openRegFor(regs, v.data['學號'], space['空間代碼']) || (payload['無學號'] ? regs.find(function (r) {
+    return r['空間'] === space['空間代碼'] && !isFinal(r) && String(r['Email']).toLowerCase() === v.data['Email'].toLowerCase();
+  }) : null);
   if (open) {
     throw new AppError('DUPLICATE', '這個學號在 ' + space['空間代碼'] + ' 已有處理中的申請（單號 ' + open['單號'] + '），請用單號查詢 / You already have an application in progress (No. ' + open['單號'] + ').');
   }
@@ -50,14 +54,16 @@ function regApply_(payload, actor) {
     '單號': nextId('S', regs.map(function (r) { return r['單號']; }), today),
     '狀態': REG_WAIT_FORM, '空間': space['空間代碼'], '同意時間': now, '申請時間': now,
     '簽名表期限': formDeadline(today, settings_()), '來源': isStaff ? '管理者代填 ' + actor.email : '線上申請',
-    '語言': payload['語言'] === 'en' ? 'en' : 'zh',
+    '語言': payload['語言'] === 'en' ? 'en' : 'zh', '順位': tier,
   });
   appendRow_(sh, reg);
   writeLog_(actor, '新申請', '登記單', reg['單號'], '', { 空間: reg['空間'], 學號: reg['學號'] }, '', '網頁');
 
   sendMail_(reg['Email'], mailApplied(reg, space, siteUrl_() + '#/lookup', signerList(space)));
   sendMail_(dutyEmails_(space, DUTY_APPROVER), mailStaffNew(reg, space, adminUrl_('reg/' + reg['單號'])));
-  return { reg: regForApplicant(reg), space: publicInit_().spaces.find(function (s) { return s.code === space['空間代碼']; }) };
+  const out = regForApplicant(reg);
+  out['臨時編號'] = payload['無學號'] ? '是' : '';
+  return { reg: out, space: publicInit_().spaces.find(function (s) { return s.code === space['空間代碼']; }) };
 }
 
 /** 用單號＋手機或 Email 查自己的單（登記單或換卡單）。payload：{ id, contact }（舊版欄位 phone 也接受）。 */
@@ -107,6 +113,42 @@ function lookupResend_(payload) {
   const latest = regs.concat(changes).sort(function (a, b) { return String(b['申請時間']).localeCompare(String(a['申請時間'])); })[0];
   sendMail_(latest['Email'], mailMyApplications(latest, regs, changes, spacesByCode_(), siteUrl_() + '#/lookup'));
   return done;
+}
+
+function confirmUrl_(code) {
+  return siteUrl_() + '#/confirm/' + code;
+}
+
+function regByConfirmCode_(code) {
+  const c = String(code || '').trim();
+  const r = c.length >= 20 ? findRow_(regSheet_(), '確認碼', c) : null;
+  if (!r) throw new AppError('NOT_FOUND', '這個確認連結已失效 / This confirmation link is no longer valid.');
+  return r;
+}
+
+/** 使用確認頁：用信裡的確認碼取得要顯示的資料（不需要登入）。 */
+function confirmGet_(payload) {
+  const r = regByConfirmCode_(payload.code);
+  const s = spacesByCode_()[r['空間']] || {};
+  return {
+    '單號': r['單號'], '姓名': r['姓名'], '狀態': r['狀態'], '座位': r['座位'], '核准結束日': r['核准結束日'],
+    '確認期別': r['確認期別'], '確認期限': r['確認期限'], '確認結果': r['確認結果'], space: { name: s['名稱'], nameEn: s['英文名稱'] },
+  };
+}
+
+/** 回覆使用確認：keep＝仍在使用；release＝不再使用，轉待刪卡、釋出座位。 */
+function confirmAnswer_(payload) {
+  const r = regByConfirmCode_(payload.code);
+  const actor = { email: r['Email'] || '', name: r['姓名'] + '（申請人）', role: ROLE_GUEST };
+  if (r['狀態'] !== REG_ACTIVE) throw new AppError('BAD_REQUEST', '這張單目前不是使用中 / This registration is not active.');
+  if (payload.answer === 'release') {
+    updateRow_(regSheet_(), r, { '確認結果': '不再使用', '最近確認': now_() }, actor);
+    endReg_(findReg_(r['單號']), '申請人表示不再使用（' + r['確認期別'] + ' 使用確認）', actor, '使用確認');
+    return { result: 'released' };
+  }
+  const u = updateRow_(regSheet_(), r, { '確認結果': '仍在使用', '最近確認': now_() }, actor);
+  writeLog_(actor, '使用確認：仍在使用', '登記單', r['單號'], u.before, u.after, r['確認期別'], '使用確認');
+  return { result: 'kept' };
 }
 
 /** 報換卡：申請人用學號＋手機或 Email；管理者代填（已登入）不核對。 */

@@ -17,6 +17,8 @@ function actions_() {
     'reg.apply': { perm: 'public', write: true, handler: regApply_ },
     'lookup': { perm: 'public', handler: lookup_ },
     'lookup.resend': { perm: 'public', write: true, handler: lookupResend_ },
+    'confirm.get': { perm: 'public', handler: confirmGet_ },
+    'confirm.answer': { perm: 'public', write: true, handler: confirmAnswer_ },
     'change.apply': { perm: 'public', write: true, handler: changeApply_ },
     // 管理：查詢與清單
     'dashboard': { perm: 'manage.view', handler: dashboard_ },
@@ -38,6 +40,8 @@ function actions_() {
     'reg.end': { perm: 'manage.work', write: true, handler: regEnd_ },
     'reg.setEnd': { perm: 'manage.work', write: true, handler: regSetEnd_ },
     'reg.move': { perm: 'manage.work', write: true, handler: regMove_ },
+    'reg.setSid': { perm: 'manage.work', write: true, handler: regSetSid_ },
+    'reg.remindConfirm': { perm: 'manage.work', write: true, handler: regRemindConfirm_ },
     'reg.note': { perm: 'manage.work', write: true, handler: regNote_ },
     'reg.cancel': { perm: 'reg.cancel', write: true, handler: regCancel_ },
     'change.approve': { perm: 'manage.work', write: true, handler: changeApprove_ },

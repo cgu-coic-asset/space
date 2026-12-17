@@ -24,7 +24,8 @@ function dashboard_(payload, actor) {
     const regIdsHere = mine.map(function (r) { return r['單號']; });
     const todo = {
       waitForm: cando.approve ? mine.filter(function (r) { return r['狀態'] === REG_WAIT_FORM; }).map(brief) : [],
-      waitRead: cando.gate ? mine.filter(function (r) { return r['狀態'] === REG_WAIT_READ; }).map(brief) : [],
+      waitRead: cando.gate ? mine.filter(function (r) { return r['狀態'] === REG_WAIT_READ; }).map(function (r) { return Object.assign(brief(r), { '讀卡期限': readDeadline(r, settings_()) }); }) : [],
+      unconfirmed: cando.approve || cando.gate ? unconfirmed(mine, today_()).map(function (r) { return Object.assign(brief(r), { '確認期限': r['確認期限'], '確認期別': r['確認期別'] }); }) : [],
       tasks: cando.record ? sortTasks(tasks.filter(function (t) { return t['空間'] === code && t['狀態'] === TASK_PENDING; })).map(publicRow_) : [],
       // 開通 14 天內、還沒登記任何物品的（提醒物品登記人）
       newlyOpened: cando.items ? mine.filter(function (r) {
@@ -41,10 +42,17 @@ function dashboard_(payload, actor) {
       return (c['狀態'] === CHG_WAIT_APPROVE && cando.approve) || (c['狀態'] === CHG_WAIT_READ && cando.gate);
     }).map(function (c) { return { '單號': c['單號'], '姓名': c['姓名'], '學號': c['學號'], '狀態': c['狀態'], '原因': c['原因'] }; }) : [];
     const queue = approvalQueue(regs, code).map(function (r) {
-      return Object.assign(brief(r), { '排序說明': r['排序說明'] || '', '簽名表交齊時間': r['簽名表交齊時間'] });
+      return Object.assign(brief(r), { '排序說明': r['排序說明'] || '', '簽名表交齊時間': r['簽名表交齊時間'], '順位': regTier(r), '身分': r['身分'] });
     });
     return {
-      code: code, name: s['名稱'], open: isOpen(s), queue: queue, capacity: occ.capacity, used: occ.used, freeSeats: occ.freeSeats.length,
+      code: code, name: s['名稱'], open: isOpen(s), queue: queue,
+      confirm: (function () {
+        const act = mine.filter(function (r) { return r['狀態'] === REG_ACTIVE; });
+        const period = act.map(function (r) { return r['確認期別']; }).filter(Boolean).sort().pop() || '';
+        const asked = act.filter(function (r) { return period && r['確認期別'] === period; });
+        return { period: period, asked: asked.length, kept: asked.filter(function (r) { return r['確認結果'] === '仍在使用'; }).length,
+          waiting: asked.filter(function (r) { return !r['確認結果']; }).length };
+      })(), capacity: occ.capacity, used: occ.used, freeSeats: occ.freeSeats.length,
       counts: counts, duties: duties[code] || [], can: cando, todo: todo,
     };
   });
@@ -66,7 +74,7 @@ function search_(payload) {
   const sids = {};
   const add = function (sid) { if (sid && sid !== MASK) sids[normalizeStudentId(sid)] = true; };
   regs.forEach(function (r) {
-    if (exact(r['單號']) || hit(r['學號']) || hit(r['姓名']) || hit(r['Email']) || exact(r['卡號']) ||
+    if (exact(r['單號']) || hit(r['學號']) || hit(r['舊學號']) || hit(r['姓名']) || hit(r['Email']) || exact(r['卡號']) ||
       machineCards(r).some(exact) || exact(r['座位'])) add(r['學號']);
   });
   changes.forEach(function (c) { if (exact(c['單號']) || exact(c['舊卡號']) || exact(c['新卡號'])) add(c['學號']); });

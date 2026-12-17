@@ -156,18 +156,58 @@ function mailItemsWaiting(reg, space, url) {
   ], url);
 }
 
-function mailRemind(reg, space, itemText) {
+/** 到期提醒。autoExtend：這個人到期時若無人候補會自動延長（信裡說明規則）。 */
+function mailRemind(reg, space, itemText, autoExtend) {
   const zhItems = itemText ? ['到期前請歸還借用物品：' + itemText + '。'] : [];
   const enItems = itemText ? ['Please return the items you borrowed before then: ' + itemText + '.'] : [];
   return applicantMail(reg, '門禁將於 ' + reg['核准結束日'] + ' 到期', 'Access expires on ' + reg['核准結束日'], space, [
     reg['姓名'] + ' 您好：',
-    '您的「' + space['名稱'] + '」門禁將於 ' + reg['核准結束日'] + ' 到期，到期後會刪除卡片權限。',
-    '如需繼續使用，請重新申請。',
+    '您的「' + space['名稱'] + '」門禁將於 ' + reg['核准結束日'] + ' 到期。',
+    autoExtend ? '到期當天若沒有人候補，系統會自動為您延長一期並寄信通知；若有人候補，到期後會刪除卡片權限，要繼續使用請重新申請。'
+      : '到期後會刪除卡片權限。如需繼續使用，請重新申請。',
   ].concat(zhItems), [
     'Dear ' + reg['姓名'] + ',',
-    'Your access to "' + (space['英文名稱'] || space['名稱']) + '" expires on ' + reg['核准結束日'] + '; your card will be removed afterwards.',
-    'To keep using the space, please submit a new application.',
+    'Your access to "' + (space['英文名稱'] || space['名稱']) + '" expires on ' + reg['核准結束日'] + '.',
+    autoExtend ? 'If no one is on the waiting list on that day, your access will be extended automatically and we will email you. If someone is waiting, your card will be removed and you will need to apply again to keep using the space.'
+      : 'Your card will be removed afterwards. To keep using the space, please submit a new application.',
   ].concat(enItems));
+}
+
+/** 無人候補自動延長。 */
+function mailExtended(reg, space) {
+  return applicantMail(reg, '門禁已延長至 ' + reg['核准結束日'], 'Access extended to ' + reg['核准結束日'], space, [
+    reg['姓名'] + ' 您好：',
+    '目前「' + space['名稱'] + '」沒有人候補，您的門禁已自動延長至 ' + reg['核准結束日'] + '，座位不變。',
+  ], [
+    'Dear ' + reg['姓名'] + ',',
+    'No one is currently waiting for "' + (space['英文名稱'] || space['名稱']) + '", so your access has been extended automatically to ' + reg['核准結束日'] + '. Your seat stays the same.',
+  ]);
+}
+
+/** 核可後還沒來讀卡，保留期限前提醒。 */
+function mailReadRemind(reg, space, deadline) {
+  return applicantMail(reg, '請於 ' + deadline + ' 前來讀卡', 'Please have your card read by ' + deadline, space, [
+    reg['姓名'] + ' 您好：',
+    '您的「' + space['名稱'] + '」門禁已核可，但還沒有讀卡。請於 ' + deadline + ' 前帶學生證本人找門禁管理人讀卡，逾期名額會釋出給候補的人。',
+  ].concat(space['報到說明'] ? ['', space['報到說明']] : []), [
+    'Dear ' + reg['姓名'] + ',',
+    'Your access to "' + (space['英文名稱'] || space['名稱']) + '" was approved, but your card has not been read yet. Please bring your student ID to the access manager by ' + deadline + '; otherwise your place will be given to the next person on the waiting list.',
+  ].concat(space['報到說明英文'] ? ['', space['報到說明英文']] : []));
+}
+
+/** 每月使用確認：兩個按鈕（仍在使用／不再使用）。url 是確認頁，期限內回覆。 */
+function mailConfirmUse(reg, space, url, deadline) {
+  return applicantMail(reg, '請確認是否仍在使用（' + deadline + ' 前回覆）', 'Are you still using your space? (reply by ' + deadline + ')', space, [
+    reg['姓名'] + ' 您好：',
+    '為了讓座位給真正需要的人，請確認您是否仍在使用「' + space['名稱'] + '」' + (reg['座位'] ? '（座位 ' + reg['座位'] + '）' : '') + '：',
+    url,
+    '打開連結後按「我仍在使用」或「我不再使用，釋出座位」。請於 ' + deadline + ' 前回覆；沒有回覆的，管理者可能會提前結束您的門禁。',
+  ], [
+    'Dear ' + reg['姓名'] + ',',
+    'To keep seats available for those who need them, please confirm whether you are still using "' + (space['英文名稱'] || space['名稱']) + '"' + (reg['座位'] ? ' (seat ' + reg['座位'] + ')' : '') + ':',
+    url,
+    'Open the link and choose "I am still using it" or "I no longer need it – release my seat". Please reply by ' + deadline + '; if you do not reply, the manager may end your access early.',
+  ]);
 }
 
 function mailItemsCollect(reg, space, itemText, url) {
@@ -294,7 +334,9 @@ function mailStatusReport(space, data, url) {
     '',
     '昨日以來的變動（' + data.changes.length + '）',
   ].concat(data.changes.map(function (c) { return '・' + c; }), ['', '候補排序（' + data.queue.length + '）'],
-    data.queue.map(function (r, i) { return (i + 1) + '. ' + r['單號'] + ' ' + r['姓名'] + '（' + r['學號'] + '）' + (r['排序說明'] ? '　※' + r['排序說明'] : ''); }),
+    data.queue.map(function (r, i) { return (i + 1) + '. ' + (String(r['順位']) === '2' ? '［第二順位］' : '') + r['單號'] + ' ' + r['姓名'] + '（' + r['學號'] + '）' + (r['排序說明'] ? '　※' + r['排序說明'] : ''); }),
+    ['', '未確認使用（過了回覆期限）（' + (data.unconfirmed || []).length + '）'],
+    (data.unconfirmed || []).map(function (r) { return '・' + line(r) + '　期限 ' + r['確認期限']; }),
     ['', '核可後到刪卡完成前（' + data.active.length + '）'], data.active.map(function (r) { return '・' + line(r) + '　' + r['狀態']; }));
   return staffMail(space['名稱'] + ' 發放與排序情況報告', lines, url);
 }
@@ -312,6 +354,6 @@ if (typeof module !== 'undefined') {
   module.exports = {
     MAIL_SENDER_NAME, MAIL_FOOTER, spaceName, mailApplied, mailStaffNew, mailStaffWaitApprove, mailApproved, mailGateApproved,
     mailRejected, mailVoided, mailTasks, mailOpened, mailItemsWaiting, mailRemind, mailItemsCollect, mailEnded,
-    mailMyApplications, mailFormReceived, mailWatch, mailStatusReport, mailChangeApplied, mailStaffChange, mailChangeApproved, mailGateChange, mailChangeRejected, mailChangeDone, mailDigest,
+    mailMyApplications, mailExtended, mailReadRemind, mailConfirmUse, mailFormReceived, mailWatch, mailStatusReport, mailChangeApplied, mailStaffChange, mailChangeApproved, mailGateChange, mailChangeRejected, mailChangeDone, mailDigest,
   };
 }

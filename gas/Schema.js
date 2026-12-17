@@ -13,6 +13,7 @@ const REG_COLUMNS = ['單號', '狀態', '空間'].concat(APPLY_FIELDS.map(funct
   '同意時間', '申請時間', '簽名表期限', '簽核單', '簽名表交齊時間', '簽名表交齊經手', '核可時間', '核可經手',
   '核准起始日', '核准結束日', '座位', '卡號', '讀卡時間', '讀卡經手', '機上卡號', '開通時間', '到期提醒',
   '結束原因', '未核可原因', '終止時間', '來源', '已遮蔽', '管理備註', '語言', '排序', '排序說明',
+  '順位', '舊學號', '讀卡提醒', '確認期別', '確認期限', '確認碼', '確認結果', '最近確認', '延長次數',
 ]).concat(EDIT_COLUMNS);
 
 const CHANGE_COLUMNS = ['單號', '狀態', '登記單號', '學號', '姓名', '手機', 'Email', '原因', '說明', '舊卡號', '新卡號',
@@ -43,6 +44,8 @@ const SCHEMA = {
       '設定': ['鍵', '值', '說明'].concat(EDIT_COLUMNS),
       '指導教授': ['中文', '英文', '狀態', '排序'],
       '物品類別': ['代碼', '名稱', '狀態', '排序'],
+      // 身分 → 候補順位（1：在學研究生；2：交換生及其他）。規則見 shared/reg.js
+      '身分順位': ['身分', '順位'],
     },
   },
 };
@@ -63,3 +66,4 @@ function adminSheet_() { return schemaSheet_('SYSTEM', '管理者'); }
 function settingSheet_() { return schemaSheet_('SYSTEM', '設定'); }
 function advisorSheet_() { return schemaSheet_('SYSTEM', '指導教授'); }
 function categorySheet_() { return schemaSheet_('SYSTEM', '物品類別'); }
+function tierSheet_() { return schemaSheet_('SYSTEM', '身分順位'); }

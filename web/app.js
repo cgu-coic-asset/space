@@ -85,7 +85,7 @@ function openDialog(title, fieldsHtml, okText, danger) {
   const dlg = $('#dialog');
   const form = $('#dialogForm');
   form.innerHTML = '<h1 id="dialogTitle">' + esc(title) + '</h1>' + (fieldsHtml || '') +
-    '<div class="row end" style="margin-top:16px"><button value="" formnovalidate autofocus>取消</button>' +
+    '<div class="row end" style="margin-top:16px"><button value="" formnovalidate autofocus>' + L('取消', 'Cancel') + '</button>' +
     '<button value="ok" class="' + (danger ? 'danger' : 'primary') + '">' + esc(okText || '確定') + '</button></div>';
   dlg.returnValue = '';
   return new Promise((resolve) => {
@@ -225,6 +225,7 @@ const ROUTES = [
   [/^#\/apply\/([\w-]+)$/, viewApply],
   [/^#\/lookup$/, viewLookup],
   [/^#\/change$/, viewChangeApply],
+  [/^#\/confirm\/([0-9a-f]+)$/, viewConfirm],
   [/^#\/admin$/, viewDashboard, true],
   [/^#\/tasks$/, viewTasks, true],
   [/^#\/search(?:\?.*)?$/, viewSearch, true],
@@ -307,7 +308,8 @@ async function viewApply(view, code) {
     '<div class="fields">' +
     field('a-name', L('姓名', 'Full name'), '<input ' + inputAttrs('a-name', '姓名', { error: 1 }) + ' required maxlength="60" autocomplete="name">',
       { required: 1, error: L('請填姓名。', 'Please enter your name.') }) +
-    field('a-sid', L('學號', 'Student ID'), '<input ' + inputAttrs('a-sid', '學號', { error: 1, hint: 1 }) + ' required maxlength="20" pattern="[A-Za-z0-9]{4,20}" autocapitalize="characters">',
+    field('a-sid', L('學號', 'Student ID'), '<input ' + inputAttrs('a-sid', '學號', { error: 1, hint: 1 }) + ' required maxlength="20" pattern="[A-Za-z0-9]{4,20}" autocapitalize="characters">' +
+      '<label class="check small" style="margin-top:4px"><input type="checkbox" id="a-nosid" name="無學號"> <span>' + L('我還沒有學號（交換生等），由系統給臨時編號', 'I do not have a student ID yet (e.g. exchange student); assign me a temporary number') + '</span></label>',
       { required: 1, hint: L('例 M1149028（不是卡片內碼）', 'e.g. M1149028 (not the card number)'), error: L('學號只能是英文字母與數字。', 'Use letters and digits only.') }) +
     field('a-dept', L('系所', 'Department'), '<input ' + inputAttrs('a-dept', '系所', { error: 1 }) + ' required maxlength="60">',
       { required: 1, error: L('請填系所。', 'Please enter your department.') }) +
@@ -325,7 +327,7 @@ async function viewApply(view, code) {
     field('a-start', L('預計起始日', 'Start date'), '<input ' + inputAttrs('a-start', '預計起始日', { error: 1 }) + ' type="date" required min="' + today + '" value="' + today + '">',
       { required: 1, error: L('起始日不能早於今天。', 'Start date cannot be in the past.') }) +
     field('a-end', L('預計結束日', 'End date'), '<input ' + inputAttrs('a-end', '預計結束日', { error: 1, hint: 1 }) + ' type="date" required>',
-      { required: 1, hint: L('最長 ' + s.maxMonths + ' 個月', 'Up to ' + s.maxMonths + ' months'), error: L('結束日要在起始日之後，最長 ' + s.maxMonths + ' 個月。', 'End date must be within ' + s.maxMonths + ' months of the start date.') }) +
+      { required: 1, hint: '<span id="a-end-hint-text">' + L('最長 ' + s.maxMonths + ' 個月', 'Up to ' + s.maxMonths + ' months') + '</span>', error: L('結束日要在起始日之後、不超過期間上限。', 'End date must be after the start date and within the maximum period.') }) +
     '</div>' +
     field('a-purpose', L('研究內容', 'Purpose of request'), '<textarea ' + inputAttrs('a-purpose', '研究內容', { error: 1 }) + ' required maxlength="500"></textarea>',
       { required: 1, error: L('請填研究內容。', 'Please describe your research.') }) +
@@ -338,19 +340,31 @@ async function viewApply(view, code) {
     '<div class="hp" aria-hidden="true"><label for="a-hp">請勿填寫</label><input id="a-hp" name="hp" tabindex="-1" autocomplete="off"></div>' +
     '<div class="row end"><button class="primary" id="applyBtn">' + L('送出申請', 'Submit') + '</button></div>' +
     '</form>';
-  const start = $('#a-start'), end = $('#a-end');
+  const start = $('#a-start'), end = $('#a-end'), ident = $('#a-id');
+  // 交換生等（第二順位）期間上限較短，候補排在研究生之後
+  const months = () => (tierOf(ident.value, init.tiers) === '2' ? s.maxMonths2 : s.maxMonths);
   const syncEnd = () => {
-    const max = start.value ? addMonthsInclusive(start.value, s.maxMonths) : '';
+    const max = start.value ? addMonthsInclusive(start.value, months()) : '';
     end.min = start.value || today;
     end.max = max;
-    if (!end.value && max) end.value = max;
+    if ((!end.value || (max && end.value > max)) && max) end.value = max;
+    $('#a-end-hint-text').textContent = tierOf(ident.value, init.tiers) === '2'
+      ? (state.lang === 'en' ? 'Up to ' + months() + ' months (exchange students and others are placed after graduate students on the waiting list)' : '最長 ' + months() + ' 個月（交換生及其他身分，候補排在在學研究生之後）')
+      : (state.lang === 'en' ? 'Up to ' + months() + ' months' : '最長 ' + months() + ' 個月');
   };
   start.addEventListener('change', syncEnd);
+  ident.addEventListener('change', syncEnd);
   syncEnd();
+  $('#a-nosid').addEventListener('change', (e) => {
+    const sid = $('#a-sid');
+    sid.required = !e.target.checked;
+    sid.disabled = e.target.checked;
+    if (e.target.checked) sid.value = '';
+  });
   $('#applyForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
-    const payload = Object.assign({}, fd, { '空間': code, '同意': !!fd['同意'], '語言': state.lang, _meta: { hp: fd.hp || '', elapsed: Math.round((Date.now() - shown) / 1000) } });
+    const payload = Object.assign({}, fd, { '空間': code, '同意': !!fd['同意'], '無學號': !!fd['無學號'], '語言': state.lang, _meta: { hp: fd.hp || '', elapsed: Math.round((Date.now() - shown) / 1000) } });
     delete payload.hp;
     const data = await act($('#applyBtn'), 'reg.apply', payload);
     if (!data) return;
@@ -375,6 +389,8 @@ function renderApplied(view, reg, space, fresh) {
     (reg['座位'] ? '<dt>' + L('座位', 'Seat') + '</dt><dd>' + esc(reg['座位']) + '</dd>' : '') +
     (reg['未核可原因'] ? '<dt>' + L('原因', 'Reason') + '</dt><dd>' + esc(reg['未核可原因']) + '</dd>' : '') +
     '</dl>' +
+    (reg['臨時編號'] ? '<div class="notice">' + L('您的臨時編號是 ' + reg['學號'] + '，請記下；查詢、換卡要用。拿到正式學號後請告知系辦更新。',
+      'Your temporary number is ' + reg['學號'] + '. Please keep it; you need it to check status or replace your card. Let the department office know once you get your student ID.') + '</div>' : '') +
     (reg['候補'] === 'full' ? '<div class="notice warn">' + L('目前滿員，您的申請已列入候補。有名額時會依序核可，屆時會寄信通知您，請耐心等待。',
       'The space is currently full and your application is on the waiting list. Applications are approved in order as places become available; we will email you once yours is approved. Thank you for your patience.') + '</div>' : '') +
     (reg['候補'] === 'reviewing' ? '<div class="notice">' + L('已收到簽名表，審核中，核可後會寄信通知您。', 'Your signed form has been received and is under review. We will email you once it is approved.') + '</div>' : '') +
@@ -457,6 +473,28 @@ async function viewChangeApply(view) {
   });
 }
 
+/** 每月使用確認（信裡的連結，免登入）。 */
+async function viewConfirm(view, code) {
+  const d = await api('confirm.get', { code });
+  const en = state.lang === 'en';
+  const done = d['確認結果'] || (d['狀態'] !== '使用中' ? d['狀態'] : '');
+  view.innerHTML = '<h1>' + L('使用確認', 'Usage confirmation') + '</h1><div class="card stack">' +
+    '<dl class="kv"><dt>' + L('空間', 'Space') + '</dt><dd>' + esc(en ? d.space.nameEn || d.space.name : d.space.name) + '</dd>' +
+    '<dt>' + L('姓名', 'Name') + '</dt><dd>' + esc(d['姓名']) + '</dd>' + (d['座位'] ? '<dt>' + L('座位', 'Seat') + '</dt><dd>' + esc(d['座位']) + '</dd>' : '') +
+    '<dt>' + L('使用到', 'Until') + '</dt><dd>' + esc(d['核准結束日']) + '</dd><dt>' + L('回覆期限', 'Reply by') + '</dt><dd>' + esc(d['確認期限']) + '</dd></dl>' +
+    (done ? '<p class="notice ok">' + L('已回覆：' + done + '。謝謝！', 'Your reply has been recorded. Thank you!') + '</p>'
+      : '<p>' + L('您是否仍在使用這個空間？', 'Are you still using this space?') + '</p><div class="row"><button class="primary" id="cfKeep">' + L('我仍在使用', 'I am still using it') + '</button>' +
+        '<button class="danger" id="cfRelease">' + L('我不再使用，釋出座位', 'I no longer need it – release my seat') + '</button></div>') + '</div>';
+  if (done) return;
+  $('#cfKeep').onclick = async () => { if (await act($('#cfKeep'), 'confirm.answer', { code, answer: 'keep' })) viewConfirm(view, code); };
+  $('#cfRelease').onclick = async () => {
+    const ok = await confirmDlg(en ? 'Release your seat?' : '確定釋出座位？',
+      en ? 'Your access card will be removed and your seat given to the next person. This cannot be undone; to use the space again you will need to apply again.'
+        : '會刪除您的門禁、把座位讓給下一位。無法復原，之後要再使用需要重新申請。', en ? 'Release' : '釋出座位', true);
+    if (ok && await act(null, 'confirm.answer', { code, answer: 'release' })) viewConfirm(view, code);
+  };
+}
+
 // ---------- 簽名表（列印） ----------
 
 function loadScript(src) {
@@ -526,14 +564,17 @@ async function viewDashboard(view) {
       const t = s.todo;
       const full = s.used >= s.capacity;
       const queue = s.queue.length ? '<h3>候補排序（' + s.queue.length + '）' + (full ? ' <span class="chip warn">滿員</span>' : s.can.approve ? ' <span class="chip ok">有名額，可核可第一位</span>' : '') + '</h3>' +
-        '<ol class="queue">' + s.queue.map((r, i) => '<li>' + regLink(r) + ' ' + who(r) + (r['排序說明'] ? ' <span class="why">※ ' + esc(r['排序說明']) + '</span>' : '') +
+        s.queue.map((r, i) => ((i === 0 || s.queue[i - 1]['順位'] !== r['順位']) ? (i ? '</ol>' : '') + '<p class="small muted" style="margin:6px 0 0">' + esc(TIER_LABELS[r['順位']]) + '</p><ol class="queue" start="' + (i + 1) + '">' : '') +
+          '<li>' + regLink(r) + ' ' + who(r) + ' <span class="small muted">' + esc(r['身分']) + '</span>' + (r['排序說明'] ? ' <span class="why">※ ' + esc(r['排序說明']) + '</span>' : '') +
           (s.can.approve ? ' <span class="row" style="display:inline-flex;gap:4px">' +
             (i > 0 ? '<button type="button" class="small" data-move="' + esc(r['單號']) + '" data-to="1" aria-label="把 ' + esc(r['姓名']) + ' 移到第一位">移到第一</button>' +
               '<button type="button" class="small" data-move="' + esc(r['單號']) + '" data-to="' + i + '" aria-label="把 ' + esc(r['姓名']) + ' 往前一位">↑</button>' : '') +
             (i < s.queue.length - 1 ? '<button type="button" class="small" data-move="' + esc(r['單號']) + '" data-to="' + (i + 2) + '" aria-label="把 ' + esc(r['姓名']) + ' 往後一位">↓</button>' : '') + '</span>' : '') +
           '</li>').join('') + '</ol>' + (s.can.approve ? '<p class="small muted">調整排序要填原因，會通知所有管理者並記在 LOG；申請人只會知道「滿員候補中」，看不到名次。</p>' : '') : '';
       const todo = queue +
-        list('待讀卡', t.waitRead, (r) => regLink(r) + ' ' + who(r) + (r['座位'] ? ' 座位 ' + esc(r['座位']) : '')) +
+        list('待讀卡', t.waitRead, (r) => regLink(r) + ' ' + who(r) + (r['座位'] ? ' 座位 ' + esc(r['座位']) : '') + ' <span class="small muted">' + esc(r['讀卡期限']) + ' 前，逾期自動作廢</span>') +
+        list('未確認使用（過了回覆期限）', t.unconfirmed, (r) => regLink(r) + ' ' + who(r) + (r['座位'] ? ' 座位 ' + esc(r['座位']) : '') + ' <span class="small muted">期限 ' + esc(r['確認期限']) + '</span> ' +
+          '<button type="button" class="small" data-remind="' + esc(r['單號']) + '">再寄確認</button>') +
         list('卡機工作', t.tasks, (x) => chip(x['類型']) + ' <span class="mono">' + esc(x['卡號']) + '</span> ' + who(x) + ' <a href="#/tasks">去處理</a>') +
         list('換卡', t.changes, (c) => changeLink(c) + ' ' + who(c) + ' ' + chip(c['狀態']) + ' ' + esc(c['原因'])) +
         list('剛開通、還沒登記物品', t.newlyOpened, (r) => regLink(r) + ' ' + who(r) + ' 座位 ' + esc(r['座位'])) +
@@ -543,10 +584,13 @@ async function viewDashboard(view) {
       return '<section class="card"><div class="row" style="justify-content:space-between"><h2>' + esc(s.name) + ' ' + (s.open ? '<span class="chip ok">開放申請</span>' : '<span class="chip">不開放</span>') + '</h2>' +
         '<a href="#/overview/' + esc(s.code) + '">使用中名單</a></div>' +
         '<p>名額 <strong>' + s.used + '／' + s.capacity + '</strong>' + (s.used >= s.capacity ? '（滿員）' : '　空座位 ' + Math.min(s.freeSeats, s.capacity - s.used)) + (s.duties.length ? '　<span class="muted">我的工作：' + esc(s.duties.join('、')) + '</span>' : '') + '</p>' +
-        (counts ? '<p class="small">' + counts + '</p>' : '') + (todo || '<p class="muted">沒有要您處理的事。</p>') + '</section>';
+        (counts ? '<p class="small">' + counts + '</p>' : '') +
+        (s.confirm.period ? '<p class="small">使用確認（' + esc(s.confirm.period) + '）：寄出 ' + s.confirm.asked + '，仍在使用 ' + s.confirm.kept + '，還沒回覆 ' + s.confirm.waiting + '</p>' : '') +
+        (todo || '<p class="muted">沒有要您處理的事。</p>') + '</section>';
     }).join('');
   $('#qs').addEventListener('submit', (e) => { e.preventDefault(); location.hash = '#/search?q=' + encodeURIComponent($('#qsInput').value); });
   view.querySelectorAll('[data-move]').forEach((b) => { b.onclick = () => moveQueue(b.dataset.move, b.dataset.to, () => viewDashboard(view)); });
+  view.querySelectorAll('[data-remind]').forEach((b) => { b.onclick = () => act(b, 'reg.remindConfirm', { id: b.dataset.remind }, '已再寄確認信'); });
 }
 
 /** 調整候補排序：一定要填原因。 */
@@ -652,20 +696,22 @@ async function viewReg(view, id) {
     actions += '<p><button type="button" class="danger small" id="cancelBtn">取消這張單（Admin）</button></p>';
   }
 
-  view.innerHTML = '<p><a href="#/regs">← 登記單</a></p><h1>' + esc(r['單號']) + ' ' + chip(st) + '</h1>' +
+  view.innerHTML = '<p><a href="#/regs">← 登記單</a></p><h1>' + esc(r['單號']) + ' ' + chip(st) + ' <span class="chip">' + esc(TIER_LABELS[regTier(r)]) + '</span></h1>' +
     (st === '待錄卡' ? '<p class="notice">卡號已讀入，等錄卡人員到卡機設定。</p>' : '') +
     (st === '待刪卡' ? '<p class="notice bad">已結束使用，等錄卡人員到卡機刪卡。</p>' : '') +
     (r['已遮蔽'] === '是' ? '<p class="notice">保留期滿，個資已遮蔽。</p>' : '') +
     actions +
     '<section class="card"><h2>申請資料</h2><dl class="kv">' +
-    kv('空間', esc(s.name)) + kv('姓名', esc(r['姓名'])) + kv('學號', '<span class="mono">' + esc(r['學號']) + '</span>') + kv('系所', esc(r['系所'])) +
+    kv('空間', esc(s.name)) + kv('姓名', esc(r['姓名'])) + kv('學號', '<span class="mono">' + esc(r['學號']) + '</span>' + (isTempSid(r['學號']) ? ' <span class="chip warn">臨時編號</span>' : '') +
+      (can.approve && !isFinal(r) ? ' <button type="button" class="small" id="sidBtn">改學號</button>' : '')) + kv('舊學號', esc(r['舊學號'])) + kv('系所', esc(r['系所'])) +
     kv('手機', esc(r['手機'])) + kv('Email', esc(r['Email'])) + kv('指導教授', esc(r['指導教授'])) + kv('國籍', esc(r['國籍'])) + kv('身分', esc(r['身分'])) +
     kv('入學期程', esc(r['入學期程'])) + kv('預計期間', esc(r['預計起始日']) + (r['預計起始日'] ? ' ～ ' : '') + esc(r['預計結束日'])) + kv('研究內容', esc(r['研究內容'])) +
     kv('核准期間', esc(r['核准起始日']) + (r['核准起始日'] || r['核准結束日'] ? ' ～ ' + esc(r['核准結束日'] || '（未填）') : '')) + kv('座位', esc(r['座位'])) +
     kv('卡號', '<span class="mono">' + esc(r['卡號']) + '</span>') + kv('卡機上', '<span class="mono">' + esc(r['機上卡號']) + '</span>') +
     kv('申請時間', esc(r['申請時間'])) + kv('簽名表交齊', esc(r['簽名表交齊時間']) + ' ' + esc(r['簽名表交齊經手'])) + kv('核可', esc(r['核可時間']) + ' ' + esc(r['核可經手'])) +
     kv('讀卡', esc(r['讀卡時間']) + ' ' + esc(r['讀卡經手'])) + kv('開通', esc(r['開通時間'])) + kv('結束原因', esc(r['結束原因'])) + kv('未核可原因', esc(r['未核可原因'])) +
-    kv('來源', esc(r['來源'])) + '</dl>' +
+    kv('使用確認', r['確認期別'] ? esc(r['確認期別']) + '：' + esc(r['確認結果'] || '還沒回覆（期限 ' + r['確認期限'] + '）') : '') + kv('最近確認', esc(r['最近確認'])) +
+    kv('自動延長', r['延長次數'] ? esc(r['延長次數']) + ' 次' : '') + kv('來源', esc(r['來源'])) + '</dl>' +
     '<form id="noteForm" style="margin-top:12px"><label for="note">管理備註</label><textarea id="note" name="note" maxlength="1000">' + esc(r['管理備註']) + '</textarea>' +
     '<div class="row end"><button class="small" id="noteBtn">存備註</button></div></form></section>' +
     (d.tasks.length ? '<section class="card"><h2>卡機工作紀錄</h2>' + table([['工作', (t) => esc(t['工作編號'])], ['類型', (t) => chip(t['類型'])], ['卡號', (t) => '<span class="mono">' + esc(t['卡號']) + '</span>'],
@@ -697,6 +743,12 @@ async function viewReg(view, id) {
     const fd = Object.fromEntries(new FormData(e.target));
     if (await act($('#apBtn'), 'reg.approve', Object.assign({ id }, fd), '已核可，已通知申請人與門禁管理人')) again();
   });
+  if ($('#sidBtn')) $('#sidBtn').onclick = async () => {
+    const v = await openDialog('改學號', '<p class="small">交換生拿到正式學號、或更正打錯的學號。舊的會留在「舊學號」，查詢時新舊都找得到。</p>' +
+      '<div class="field"><label for="sidNew">新學號</label><input id="sidNew" name="sid" required pattern="[A-Za-z0-9]{4,20}" autocapitalize="characters"></div>' +
+      '<div class="field"><label for="sidWhy">原因</label><input id="sidWhy" name="reason"></div>', '儲存');
+    if (v && await act(null, 'reg.setSid', Object.assign({ id }, v), '已改學號')) again();
+  };
   if ($('#moveBtn')) $('#moveBtn').onclick = async () => {
     const v = await openDialog('調整候補排序', '<div class="field"><label for="mvTo">移到第幾位（1～' + d.queueLength + '）</label><input id="mvTo" name="to" type="number" min="1" max="' + d.queueLength + '" value="1" required></div>' +
       '<div class="field"><label for="mvWhy2">原因（例：臨時人員、計畫急需）</label><textarea id="mvWhy2" name="reason" required maxlength="200"></textarea></div>', '調整');
@@ -854,7 +906,7 @@ async function viewOverview(view, code) {
 
 const SPACE_FORM = [
   ['空間代碼', '英數字，建立後不能改'], ['名稱', ''], ['英文名稱', ''], ['開放申請', 'select'], ['人數上限', 'number'], ['座位編號', '例 1-24，或 A1-A10, B1'],
-  ['最長使用月數', '空白＝系統預設'], ['到期提醒天數', '空白＝系統預設'], ['簽核欄位', '簽名表上的簽名欄，依序用頓號分隔'],
+  ['最長使用月數', '空白＝系統預設'], ['第二順位最長使用月數', '交換生及其他；空白＝系統預設'], ['到期提醒天數', '空白＝系統預設'], ['簽核欄位', '簽名表上的簽名欄，依序用頓號分隔'],
   ['聯絡信箱', '學校信箱'], ['聯絡電話', ''], ['核可人', 'Email，第一位是主要，其餘是代理人'], ['門禁管理人', 'Email，可多位'], ['錄卡人員', 'Email，可多位'], ['物品登記人', 'Email，可多位'],
   ['使用規範', 'textarea'], ['使用規範英文', 'textarea'], ['報到說明', 'textarea：核可信裡告訴學生去哪裡讀卡'], ['報到說明英文', 'textarea'],
   ['開通說明', 'textarea：開通信裡告訴學生借椅子、Locker 的方式'], ['開通說明英文', 'textarea'], ['排序', 'number'],
@@ -901,6 +953,8 @@ async function viewSettings(view) {
   view.innerHTML = '<h1>系統設定</h1><form id="stForm" class="card"><h2>預設值</h2><div class="fields">' +
     d.settings.map((r, i) => '<div class="field"><label for="st' + i + '">' + esc(r['鍵']) + '</label><span class="hint">' + esc(r['說明']) + '</span><input id="st' + i + '" data-key="' + esc(r['鍵']) + '" value="' + esc(r['值']) + '"></div>').join('') +
     '</div><h2>指導教授</h2><p class="hint muted">一行一位：中文 | 英文；最後加「| 停用」就不出現在申請表。順序就是選單順序。</p><label for="stAdv" class="visually-hidden">指導教授</label><textarea id="stAdv" rows="10">' + esc(lines(d.advisors, '中文', '英文')) + '</textarea>' +
+    '<h2>身分順位</h2><p class="hint muted">一行一個身分：身分 | 1 或 2。1＝第一順位（在學研究生），2＝第二順位（交換生及其他，候補排在後面、期間上限較短）。身分名稱要和申請表選項一字不差。</p>' +
+    '<label for="stTier" class="visually-hidden">身分順位</label><textarea id="stTier" rows="7">' + esc(d.tiers.map((t) => t['身分'] + ' | ' + t['順位']).join('\n')) + '</textarea>' +
     '<h2>物品類別</h2><p class="hint muted">一行一類：代碼 | 名稱（代碼用英文大寫，例 LOCKER）。</p><label for="stCat" class="visually-hidden">物品類別</label><textarea id="stCat" rows="7">' + esc(lines(d.categories, '代碼', '名稱')) + '</textarea>' +
     '<div class="row end" style="margin-top:12px"><button class="primary" id="stBtn">儲存</button></div></form>';
   const parse = (text, a, b) => text.split('\n').map((l) => l.split('|').map((x) => x.trim())).filter((p) => p[0]).map((p) => ({ [a]: p[0], [b]: p[1] || p[0], '狀態': p[2] === '停用' ? '停用' : '啟用' }));
@@ -908,7 +962,8 @@ async function viewSettings(view) {
     e.preventDefault();
     const settings = {};
     $$('[data-key]').forEach((i) => { settings[i.dataset.key] = i.value; });
-    if (await act($('#stBtn'), 'settings.save', { settings, advisors: parse($('#stAdv').value, '中文', '英文'), categories: parse($('#stCat').value, '代碼', '名稱') }, '已儲存')) {
+    const tiers = $('#stTier').value.split('\n').map((l) => l.split('|').map((x) => x.trim())).filter((p) => p[0]).map((p) => ({ '身分': p[0], '順位': p[1] === '1' ? '1' : '2' }));
+    if (await act($('#stBtn'), 'settings.save', { settings, tiers, advisors: parse($('#stAdv').value, '中文', '英文'), categories: parse($('#stCat').value, '代碼', '名稱') }, '已儲存')) {
       state.init = null;
     }
   });

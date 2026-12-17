@@ -14,6 +14,7 @@ if (typeof module !== 'undefined' && typeof normalizeDate === 'undefined') {
   var remindDays = require('./space.js').remindDays;
   var parseSeats = require('./space.js').parseSeats;
   var settingInt = require('./space.js').settingInt;
+  var settingYes = require('./space.js').settingYes;
 }
 
 var REG_WAIT_FORM = '待交簽名表';
@@ -38,6 +39,37 @@ var REG_STATE_EN = {
 };
 
 var IDENTITIES = ['碩士生 Master', '博士生 PhD', 'TEEP', 'IIPP', '短期交換學生 Exchange', '專任助理/教師 Staff/Faculty'];
+
+/**
+ * 候補順位：在學研究生第一順位，交換生及其他第二順位（排在所有第一順位之後）。
+ * 「身分順位」分頁可以改；沒列到的身分算第二順位。
+ */
+var DEFAULT_TIERS = { '碩士生 Master': '1', '博士生 PhD': '1' };
+var TIER_LABELS = { '1': '第一順位（在學研究生）', '2': '第二順位（交換生及其他）' };
+
+function tierOf(identity, tierMap) {
+  const map = tierMap && Object.keys(tierMap).length ? tierMap : DEFAULT_TIERS;
+  return String(map[identity] || '2') === '1' ? '1' : '2';
+}
+
+function regTier(r) {
+  return String((r || {})['順位']) === '2' ? '2' : '1';
+}
+
+/** 還沒有學號的人（交換生等）由系統給臨時編號：X＋年份＋三位流水號，例 X2026001。 */
+function nextTempSid(existingSids, year) {
+  const head = 'X' + year;
+  let max = 0;
+  (existingSids || []).forEach(function (s) {
+    const m = new RegExp('^' + head + '(\\d{3,})$').exec(String(s || ''));
+    if (m && +m[1] > max) max = +m[1];
+  });
+  return head + ('00' + (max + 1)).slice(-3);
+}
+
+function isTempSid(sid) {
+  return /^X\d{7,}$/.test(String(sid || ''));
+}
 
 /** 申請表欄位與長度上限（登記單分頁的欄名）。 */
 var APPLY_FIELDS = [
@@ -153,7 +185,7 @@ function openRegFor(regs, studentId, spaceCode) {
  * 檢查申請內容。payload 用申請表欄名；另有 空間、同意。
  * 回傳 { ok, errors, data }（data 已整理好，可直接寫入）。
  */
-function validateApplication(payload, space, today, settings) {
+function validateApplication(payload, space, today, settings, tier) {
   const p = payload || {};
   const errors = [];
   const data = {};
@@ -166,7 +198,13 @@ function validateApplication(payload, space, today, settings) {
   if (!space) errors.push('找不到申請的空間');
   else if (String(space['開放申請']) !== '是') errors.push('這個空間目前不開放申請');
   data['學號'] = normalizeStudentId(data['學號']);
-  if (data['學號'] && !/^[A-Z0-9]{4,20}$/.test(data['學號'])) errors.push('學號只能是英文字母與數字');
+  if (p['無學號']) {
+    // 交換生等還沒有學號：系統之後給臨時編號
+    data['學號'] = '';
+    const i = errors.indexOf('請填學號');
+    if (i !== -1) errors.splice(i, 1);
+  } else if (data['學號'] && !/^[A-Z0-9]{4,20}$/.test(data['學號'])) errors.push('學號只能是英文字母與數字');
+  else if (isTempSid(data['學號'])) errors.push('X 開頭加年份的編號是系統給的臨時編號，不能自己填；還沒有學號請勾「我還沒有學號」');
   if (data['手機'] && !/^\d{8,15}$/.test(phoneDigits(data['手機']))) errors.push('手機號碼格式不對');
   if (data['Email'] && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data['Email'])) errors.push('Email 格式不對');
   if (data['身分'] && IDENTITIES.indexOf(data['身分']) === -1) errors.push('請從清單選身分');
@@ -177,8 +215,9 @@ function validateApplication(payload, space, today, settings) {
   if (start && end) {
     if (start < today) errors.push('起始日不能早於今天');
     if (end < start) errors.push('結束日不能早於起始日');
-    const limit = addMonthsInclusive(start, maxMonths(space, settings));
-    if (end > limit) errors.push('使用期間最長 ' + maxMonths(space, settings) + ' 個月（結束日最晚 ' + limit + '）');
+    const months = maxMonths(space, settings, tier);
+    const limit = addMonthsInclusive(start, months);
+    if (end > limit) errors.push('使用期間最長 ' + months + ' 個月（結束日最晚 ' + limit + '）');
   }
   data['預計起始日'] = start || data['預計起始日'];
   data['預計結束日'] = end || data['預計結束日'];
@@ -219,7 +258,7 @@ function approvalQueue(regs, spaceCode) {
   const key = function (r) { const n = parseFloat(r['排序']); return isNaN(n) ? Infinity : n; };
   return (regs || []).filter(function (r) { return r['空間'] === spaceCode && r['狀態'] === REG_WAIT_APPROVE; })
     .sort(function (a, b) {
-      return (key(a) - key(b)) || String(a['簽名表交齊時間']).localeCompare(String(b['簽名表交齊時間'])) ||
+      return (regTier(a) - regTier(b)) || (key(a) - key(b)) || String(a['簽名表交齊時間']).localeCompare(String(b['簽名表交齊時間'])) ||
         String(a['單號']).localeCompare(String(b['單號']));
     });
 }
@@ -232,8 +271,9 @@ function nextQueueOrder(regs, spaceCode) {
 }
 
 /**
- * 把某張單移到第 toPos 位（從 1 起算）。回傳 { order（移動後的單號順序）, changes: { 單號: 新排序 } }，
- * 名次沒變的單不列在 changes 裡。找不到這張單回傳 null。
+ * 把某張單移到第 toPos 位（從 1 起算）。回傳 { order（移動後的單號順序）, changes: { 單號: { 排序, 順位? } } }，
+ * 沒變的單不列在 changes 裡。跨順位移動時，被移動的單改成新位置那一段的順位（例：第二順位的臨時人員移到最前面就算第一順位）。
+ * 找不到這張單回傳 null。
  */
 function moveInQueue(regs, spaceCode, id, toPos) {
   const ids = approvalQueue(regs, spaceCode).map(function (r) { return r['單號']; });
@@ -244,8 +284,15 @@ function moveInQueue(regs, spaceCode, id, toPos) {
   ids.splice(to, 0, id);
   const byId = {};
   (regs || []).forEach(function (r) { byId[r['單號']] = r; });
+  const neighbor = ids[to + 1] || ids[to - 1];
+  const newTier = neighbor ? regTier(byId[neighbor]) : regTier(byId[id]);
   const changes = {};
-  ids.forEach(function (x, i) { if (String(byId[x]['排序']) !== String(i + 1)) changes[x] = String(i + 1); });
+  ids.forEach(function (x, i) {
+    const ch = {};
+    if (String(byId[x]['排序']) !== String(i + 1)) ch['排序'] = String(i + 1);
+    if (x === id && regTier(byId[x]) !== newTier) ch['順位'] = newTier;
+    if (Object.keys(ch).length) changes[x] = ch;
+  });
   return { order: ids, changes: changes };
 }
 
@@ -279,8 +326,9 @@ function approveCheck(reg, space, regs, input, settings) {
   if (!start || !end) errors.push('核准起訖日格式不對');
   else {
     if (end < start) errors.push('核准結束日不能早於起始日');
-    const limit = addMonthsInclusive(start, maxMonths(space, settings));
-    if (end > limit) errors.push('使用期間最長 ' + maxMonths(space, settings) + ' 個月（結束日最晚 ' + limit + '）');
+    const months = maxMonths(space, settings, regTier(reg));
+    const limit = addMonthsInclusive(start, months);
+    if (end > limit) errors.push('使用期間最長 ' + months + ' 個月（結束日最晚 ' + limit + '）');
   }
   return { errors: errors, fields: { '座位': seat, '核准起始日': start, '核准結束日': end } };
 }
@@ -307,9 +355,15 @@ function cardConflict(regs, changes, card, studentId) {
  * 每日排程要做的事。回傳 { voids（逾期未交簽名表）, reminds（寄到期提醒）, expires（到期轉待刪卡） }，都是登記單陣列。
  */
 function dailyPlan(regs, spacesByCode, today, settings) {
-  const voids = [], reminds = [], expires = [];
+  const voids = [], reminds = [], expires = [], readReminds = [], readTimeouts = [];
+  const keep = settingInt(settings, '讀卡保留天數');
   (regs || []).forEach(function (r) {
     if (r['狀態'] === REG_WAIT_FORM && r['簽名表期限'] && today > r['簽名表期限']) voids.push(r);
+    if (r['狀態'] === REG_WAIT_READ && r['核可時間']) {
+      const waited = daysBetween(String(r['核可時間']).slice(0, 10), today);
+      if (waited > keep) readTimeouts.push(r);
+      else if (waited >= keep - 2 && r['讀卡提醒'] !== 'Y') readReminds.push(r);
+    }
     if (r['狀態'] !== REG_ACTIVE) return;
     const end = normalizeDate(r['核准結束日']);
     if (!end) return;
@@ -318,7 +372,43 @@ function dailyPlan(regs, spacesByCode, today, settings) {
     const space = spacesByCode[r['空間']];
     if (left <= remindDays(space, settings) && r['到期提醒'] !== end) reminds.push(r);
   });
-  return { voids: voids, reminds: reminds, expires: expires };
+  return { voids: voids, reminds: reminds, expires: expires, readReminds: readReminds, readTimeouts: readTimeouts };
+}
+
+/** 讀卡保留期限：核可日＋讀卡保留天數。 */
+function readDeadline(reg, settings) {
+  return reg['核可時間'] ? addDays(String(reg['核可時間']).slice(0, 10), settingInt(settings, '讀卡保留天數')) : '';
+}
+
+/**
+ * 到期時無人候補要不要自動延長；要的話回傳新結束日（再一期，依順位的最長期間），否則 ''。
+ */
+function autoExtendEnd(reg, space, queueLength, settings) {
+  const tier = regTier(reg);
+  if (queueLength > 0 || !settingYes(settings, tier === '2' ? '第二順位無人候補自動延長' : '第一順位無人候補自動延長')) return '';
+  const end = normalizeDate(reg['核准結束日']);
+  return end ? addMonthsInclusive(addDays(end, 1), maxMonths(space, settings, tier)) : '';
+}
+
+/** 這個月的使用確認期別（yyyy-MM）；今天不是使用確認日回傳 ''。 */
+function confirmPeriodToday(today, settings) {
+  return parseInt(today.slice(8, 10), 10) === settingInt(settings, '使用確認日') ? today.slice(0, 7) : '';
+}
+
+/** 這期要寄使用確認的：使用中、這期還沒寄過、開通超過 14 天（剛開通的不必問）。 */
+function confirmTargets(regs, period, today) {
+  return (regs || []).filter(function (r) {
+    if (r['狀態'] !== REG_ACTIVE || r['確認期別'] === period) return false;
+    const opened = String(r['開通時間'] || '').slice(0, 10);
+    return !opened || daysBetween(opened, today) > 14;
+  });
+}
+
+/** 使用確認過了回覆期限還沒回覆的（使用中）。 */
+function unconfirmed(regs, today) {
+  return (regs || []).filter(function (r) {
+    return r['狀態'] === REG_ACTIVE && r['確認期限'] && today > r['確認期限'] && !r['確認結果'];
+  });
 }
 
 /** 終止滿保留年限、還沒遮蔽的單（登記單或換卡單都可用，看「終止時間」）。 */
@@ -331,7 +421,7 @@ function maskTargets(rows, finalStates, today, settings) {
   });
 }
 
-var REG_MASK_FIELDS = ['姓名', '學號', '系所', '手機', 'Email', '國籍', '入學期程', '研究內容', '卡號', '機上卡號'];
+var REG_MASK_FIELDS = ['姓名', '學號', '舊學號', '系所', '手機', 'Email', '國籍', '入學期程', '研究內容', '卡號', '機上卡號', '確認碼'];
 
 function maskedChanges(row, fields) {
   const ch = { '已遮蔽': '是' };
@@ -358,7 +448,8 @@ function regForApplicant(reg) {
 if (typeof module !== 'undefined') {
   module.exports = {
     REG_WAIT_FORM, REG_WAIT_APPROVE, REG_WAIT_READ, REG_WAIT_RECORD, REG_ACTIVE, REG_WAIT_DELETE, REG_ENDED, REG_VOID,
-    REG_REJECTED, REG_STATES, REG_FINAL_STATES, REG_OCCUPY_STATES, REG_STATE_EN, IDENTITIES, APPLY_FIELDS, MASK,
+    REG_REJECTED, REG_STATES, REG_FINAL_STATES, REG_OCCUPY_STATES, REG_STATE_EN, IDENTITIES, DEFAULT_TIERS, TIER_LABELS, tierOf, regTier,
+    nextTempSid, isTempSid, readDeadline, autoExtendEnd, confirmPeriodToday, confirmTargets, unconfirmed, APPLY_FIELDS, MASK,
     REG_MASK_FIELDS, APPLY_LIMITS, botCheck, rateCheck, nextId, normalizeStudentId, phoneDigits, contactMatches, normalizeCard, machineCards, withMachineCard, isFinal,
     openRegFor, validateApplication, formDeadline, occupying, occupancy, approvalQueue, nextQueueOrder, moveInQueue, applicantQueueStatus, approveCheck, cardConflict,
     dailyPlan, maskTargets, maskedChanges, maskCard, regForApplicant,

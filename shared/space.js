@@ -5,16 +5,25 @@
 /** 系統預設值（「設定」分頁沒填時用）。 */
 var DEFAULT_SETTINGS = {
   '預設最長使用月數': '6',
+  '預設第二順位最長使用月數': '3',
   '預設到期提醒天數': '14',
   '簽名表繳交天數': '14',
   '個資保留年數': '9',
+  '讀卡保留天數': '7',
+  '使用確認日': '1',
+  '使用確認回覆天數': '14',
+  '第一順位無人候補自動延長': '否',
+  '第二順位無人候補自動延長': '是',
 };
+
+/** 設定值是「是／否」的鍵（其他都是正整數或網址）。 */
+var YES_NO_SETTINGS = ['第一順位無人候補自動延長', '第二順位無人候補自動延長'];
 
 /** 空間分頁的欄位（不含系統欄位）。負責人欄位名稱同 shared/auth.js 的 DUTIES。 */
 var SPACE_FIELDS = [
   '空間代碼', '名稱', '英文名稱', '開放申請', '人數上限', '座位編號', '最長使用月數', '到期提醒天數', '簽核欄位',
   '使用規範', '使用規範英文', '報到說明', '報到說明英文', '開通說明', '開通說明英文', '聯絡信箱', '聯絡電話',
-  '核可人', '門禁管理人', '錄卡人員', '物品登記人', '排序',
+  '核可人', '門禁管理人', '錄卡人員', '物品登記人', '排序', '第二順位最長使用月數',
 ];
 
 var DEFAULT_SIGNERS = '指導教授 Advisor、系主任 Department Chair、院長（空間管理委員會）Dean (Space Committee)';
@@ -31,8 +40,15 @@ function spaceInt(space, field, settings, settingKey) {
   return n > 0 ? n : settingInt(settings, settingKey);
 }
 
-function maxMonths(space, settings) {
+/** 最長使用期間（月）；第二順位（交換生等）另有較短的上限。 */
+function maxMonths(space, settings, tier) {
+  if (String(tier) === '2') return spaceInt(space, '第二順位最長使用月數', settings, '預設第二順位最長使用月數');
   return spaceInt(space, '最長使用月數', settings, '預設最長使用月數');
+}
+
+function settingYes(settings, key) {
+  const v = String((settings || {})[key] === undefined ? DEFAULT_SETTINGS[key] : settings[key]).trim();
+  return v === '是';
 }
 
 function remindDays(space, settings) {
@@ -80,7 +96,7 @@ function validateSpace(space, existingCodes) {
   if (!(cap > 0)) errors.push('人數上限要是正整數');
   const seats = parseSeats(space['座位編號']);
   if (seats.length && cap > seats.length) errors.push('人數上限（' + cap + '）不能多於座位數（' + seats.length + '）');
-  ['最長使用月數', '到期提醒天數'].forEach(function (f) {
+  ['最長使用月數', '到期提醒天數', '第二順位最長使用月數'].forEach(function (f) {
     const v = String(space[f] || '').trim();
     if (v && !(parseInt(v, 10) > 0)) errors.push(f + '要是正整數或留空（用系統預設）');
   });
@@ -91,7 +107,7 @@ function validateSpace(space, existingCodes) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    DEFAULT_SETTINGS, SPACE_FIELDS, DEFAULT_SIGNERS, settingInt, maxMonths, remindDays, parseSeats, signerList, isOpen,
+    DEFAULT_SETTINGS, YES_NO_SETTINGS, SPACE_FIELDS, DEFAULT_SIGNERS, settingInt, settingYes, maxMonths, remindDays, parseSeats, signerList, isOpen,
     validateSpace,
   };
 }
