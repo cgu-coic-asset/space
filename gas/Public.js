@@ -115,6 +115,24 @@ function lookupResend_(payload) {
   return done;
 }
 
+/**
+ * 申請人回報刷卡進不去（查詢頁，用單號＋手機或 Email）：通知錄卡人員把同一張卡再設一次。同一張單一小時最多一次。
+ * payload：{ id, contact, note }
+ */
+function cardReport_(payload) {
+  const r = findRow_(regSheet_(), '單號', String(payload.id || '').trim().toUpperCase());
+  if (!r || r['已遮蔽'] === '是' || !contactMatches(r, payload.contact)) throw new AppError('NOT_FOUND', '找不到這張單，請確認單號與手機或 Email / Not found.');
+  if (r['狀態'] !== REG_ACTIVE) throw new AppError('BAD_REQUEST', '這張單目前不是使用中 / This registration is not active.');
+  const cache = CacheService.getScriptCache();
+  const key = 'report:' + r['單號'];
+  if (cache.get(key)) return { queued: true, again: true };
+  cache.put(key, '1', 3600);
+  const actor = { email: r['Email'] || '', name: r['姓名'] + '（申請人）', role: ROLE_GUEST };
+  const note = String(payload.note || '').trim().slice(0, 200);
+  queueResetCard_(r, '申請人反應刷卡無效，請再設定一次' + (note ? '：' + note : ''), actor);
+  return { queued: true };
+}
+
 function confirmUrl_(code) {
   return siteUrl_() + '#/confirm/' + code;
 }

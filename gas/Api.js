@@ -18,6 +18,7 @@ function actions_() {
     'lookup': { perm: 'public', handler: lookup_ },
     'lookup.resend': { perm: 'public', write: true, handler: lookupResend_ },
     'confirm.get': { perm: 'public', handler: confirmGet_ },
+    'card.report': { perm: 'public', write: true, handler: cardReport_ },
     'confirm.answer': { perm: 'public', write: true, handler: confirmAnswer_ },
     'change.apply': { perm: 'public', write: true, handler: changeApply_ },
     // 管理：查詢與清單
@@ -51,6 +52,8 @@ function actions_() {
     'change.readCard': { perm: 'manage.work', write: true, handler: changeReadCard_ },
     'change.cancel': { perm: 'reg.cancel', write: true, handler: changeCancel_ },
     'task.done': { perm: 'manage.work', write: true, handler: taskDone_ },
+    'task.doneMany': { perm: 'manage.work', write: true, handler: taskDoneMany_ },
+    'task.redo': { perm: 'manage.work', write: true, handler: taskRedo_ },
     'task.setCard': { perm: 'manage.work', write: true, handler: taskSetCard_ },
     'task.cancelUnknown': { perm: 'reg.cancel', write: true, handler: taskCancelUnknown_ },
     'item.add': { perm: 'manage.work', write: true, handler: itemAdd_ },

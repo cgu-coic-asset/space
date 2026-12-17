@@ -78,18 +78,21 @@ function mailStaffWaitApprove(reg, space, url) {
   ], url);
 }
 
-function mailApproved(reg, space) {
+/** 核可信。reuseCard：沿用之前登記的內碼時給卡號（信裡只寫末四碼，不必再來讀卡）。 */
+function mailApproved(reg, space, reuseCard) {
   const zhGuide = space['報到說明'] ? ['', space['報到說明']] : [];
   const enGuide = space['報到說明英文'] ? ['', space['報到說明英文']] : [];
   return applicantMail(reg, '門禁申請已核可 ' + reg['單號'], 'Application approved ' + reg['單號'], space, [
     reg['姓名'] + ' 您好：',
     '您的「' + space['名稱'] + '」門禁申請已核可，使用期間 ' + reg['核准起始日'] + ' 至 ' + reg['核准結束日'] + (reg['座位'] ? '，座位 ' + reg['座位'] : '') + '。',
-    '請帶學生證本人找門禁管理人讀卡，設定完成後會再通知您。',
-  ].concat(zhGuide), [
+    reuseCard ? '您的門禁卡沿用之前登記的卡（內碼末四碼 ' + String(reuseCard).slice(-4) + '），不必再來讀卡；設定完成後會再通知您。若已更換學生證，請洽系辦。'
+      : '請帶學生證本人找門禁管理人讀卡，設定完成後會再通知您。',
+  ].concat(reuseCard ? [] : zhGuide), [
     'Dear ' + reg['姓名'] + ',',
     'Your access application for "' + (space['英文名稱'] || space['名稱']) + '" has been approved for ' + reg['核准起始日'] + ' to ' + reg['核准結束日'] + (reg['座位'] ? ', seat ' + reg['座位'] : '') + '.',
-    'Please bring your student ID card in person to the access manager to have it read. We will notify you once your card is set up.',
-  ].concat(enGuide));
+    reuseCard ? 'We will set up the card you registered before (code ending ' + String(reuseCard).slice(-4) + '), so you do not need to come in to have it read. We will notify you once it is ready. If you have a new student ID card, please contact the department office.'
+      : 'Please bring your student ID card in person to the access manager to have it read. We will notify you once your card is set up.',
+  ].concat(reuseCard ? [] : enGuide));
 }
 
 function mailGateApproved(reg, space, url) {

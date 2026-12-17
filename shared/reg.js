@@ -174,6 +174,22 @@ function normalizeCard(raw) {
   return { ok: false, card: '', error: '卡號要是 8 位數字（目前：' + (s || '空白') + '）' };
 }
 
+/**
+ * 這個人之前登記過的內碼（同一學號、最近一張有卡號的單；已遮蔽的不算）。核可新的單時沿用，不必再讀卡。
+ * 回傳 { card, from（單號） } 或 null。
+ */
+function knownCard(regs, studentId, exceptId) {
+  const sid = normalizeStudentId(studentId);
+  if (!sid) return null;
+  const mine = (regs || []).filter(function (r) {
+    return r['單號'] !== exceptId && normalizeStudentId(r['學號']) === sid && r['卡號'] && r['卡號'] !== MASK && r['已遮蔽'] !== '是';
+  }).sort(function (a, b) {
+    const ta = String(a['讀卡時間'] || a['開通時間'] || a['申請時間'] || ''), tb = String(b['讀卡時間'] || b['開通時間'] || b['申請時間'] || '');
+    return tb.localeCompare(ta);
+  });
+  return mine.length ? { card: mine[0]['卡號'], from: mine[0]['單號'] } : null;
+}
+
 /** 機上卡號欄：逗號分隔的卡號清單（目前設在卡機上的卡）。 */
 function machineCards(reg) {
   return String((reg || {})['機上卡號'] || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
@@ -467,7 +483,7 @@ if (typeof module !== 'undefined') {
     REG_REJECTED, REG_STATES, REG_FINAL_STATES, REG_OCCUPY_STATES, REG_STATE_EN, IDENTITIES, DEFAULT_TIERS, MAX_TIER, normalizeTier, tierOf, regTier, isOtherTier, tierLabel,
     nextTempSid, isTempSid, readDeadline, autoExtendEnd, confirmPeriodToday, confirmTargets, unconfirmed, APPLY_FIELDS, MASK,
     REG_MASK_FIELDS, APPLY_LIMITS, botCheck, rateCheck, nextId, normalizeStudentId, phoneDigits, contactMatches, normalizeCard, machineCards, withMachineCard, isFinal,
-    openRegFor, validateApplication, formDeadline, occupying, occupancy, approvalQueue, nextQueueOrder, moveInQueue, applicantQueueStatus, approveCheck, cardConflict,
+    openRegFor, knownCard, validateApplication, formDeadline, occupying, occupancy, approvalQueue, nextQueueOrder, moveInQueue, applicantQueueStatus, approveCheck, cardConflict,
     dailyPlan, maskTargets, maskedChanges, maskCard, regForApplicant,
   };
 }

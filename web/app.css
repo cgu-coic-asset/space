@@ -188,3 +188,5 @@ dialog h1 { font-size: 1.15rem; }
 }
 /* 換頁時把焦點移到標題（給螢幕閱讀器），標題本身不畫焦點框 */
 h1[tabindex="-1"]:focus { outline: none; }
+/* 卡機工作清單（列印）：欄寬依內容，不套用簽名表的 30% 標題欄 */
+.print-sheet table.list th { width: auto; }

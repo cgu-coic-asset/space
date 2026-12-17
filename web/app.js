@@ -445,6 +445,18 @@ async function viewLookup(view) {
       return;
     }
     renderApplied($('#lkOut'), data.reg, data.space, false);
+    if (data.reg['狀態'] === '使用中') {
+      $('#lkOut').insertAdjacentHTML('beforeend', '<div class="card"><p>' + L('門禁卡刷不進去？', 'Card not working?') + '</p>' +
+        '<p class="small muted">' + L('通知錄卡人員把你的卡再設定一次，設好不另寄信；若已更換學生證，請洽系辦。', 'We will ask the staff to set up your card again. If you have a new student ID card, please contact the department office.') + '</p>' +
+        '<button type="button" id="rpBtn">' + L('通知重新設定', 'Ask to set up again') + '</button></div>');
+      $('#rpBtn').onclick = async () => {
+        const v = await openDialog(state.lang === 'en' ? 'Card not working' : '門禁卡刷不進去',
+          '<div class="field"><label for="rpNote">' + L('狀況說明（選填）', 'What happened? (optional)') + '</label><input id="rpNote" name="note" maxlength="200"></div>', L('送出', 'Send'));
+        if (!v) return;
+        const r = await act($('#rpBtn'), 'card.report', { id: fd.id, contact: fd.contact, note: v.note });
+        if (r) toast(r.again ? L('已經通知過了，請稍候', 'Already reported, please wait') : L('已通知錄卡人員重新設定', 'The staff have been asked to set up your card again'));
+      };
+    }
   });
 }
 
@@ -733,6 +745,8 @@ async function viewReg(view, id) {
     kv('自動延長', r['延長次數'] ? esc(r['延長次數']) + ' 次' : '') + kv('來源', esc(r['來源'])) + '</dl>' +
     '<form id="noteForm" style="margin-top:12px"><label for="note">管理備註</label><textarea id="note" name="note" maxlength="1000">' + esc(r['管理備註']) + '</textarea>' +
     '<div class="row end"><button class="small" id="noteBtn">存備註</button></div></form></section>' +
+    (can.record && ['待錄卡', '使用中'].indexOf(st) !== -1 && r['卡號'] ? '<section class="card"><h2>內碼</h2><p class="cardno mono" style="font-size:1.6rem;font-weight:700;letter-spacing:.12em;margin:0">' + esc(r['卡號']) + '</p>' +
+      '<p class="small muted">刷不進去時，按下面的按鈕排一筆同內碼的新增工作，再到卡機設定一次。</p><button type="button" id="redoBtn">重新設定（再顯示一次）</button></section>' : '') +
     (d.tasks.length ? '<section class="card"><h2>卡機工作紀錄</h2>' + table([['工作', (t) => esc(t['工作編號'])], ['類型', (t) => chip(t['類型'])], ['卡號', (t) => '<span class="mono">' + esc(t['卡號']) + '</span>'],
       ['狀態', (t) => chip(t['狀態'])], ['建立', (t) => esc(t['建立時間'])], ['完成', (t) => esc(t['完成時間']) + ' ' + esc(t['完成經手'])]], d.tasks) + '</section>' : '') +
     (d.others.length || d.changes.length ? '<section class="card"><h2>同一人的其他紀錄</h2>' +
@@ -762,6 +776,13 @@ async function viewReg(view, id) {
     const fd = Object.fromEntries(new FormData(e.target));
     if (await act($('#apBtn'), 'reg.approve', Object.assign({ id }, fd), '已核可，已通知申請人與門禁管理人')) again();
   });
+  if ($('#redoBtn')) $('#redoBtn').onclick = async () => {
+    const v = await openDialog('重新設定卡號', '<p class="cardno mono" style="font-size:1.8rem;font-weight:700;letter-spacing:.12em;margin:4px 0">' + esc(r['卡號']) + '</p>' +
+      '<div class="field"><label for="rdNote">原因</label><input id="rdNote" name="note" placeholder="例：學生反應刷不進去"></div>', '排入卡機工作');
+    if (!v) return;
+    const res = await act(null, 'task.redo', { id, note: v.note });
+    if (res) { toast(res.already ? '已經有一筆待處理的新增工作' : '已排入卡機工作'); again(); }
+  };
   if ($('#cardBtn')) $('#cardBtn').onclick = async () => {
     const v = await openDialog('補／改卡號', (r['卡號'] ? '<p class="small">目前卡號：<span class="mono">' + esc(r['卡號']) + '</span>　卡機上：<span class="mono">' + esc(r['機上卡號'] || '（無）') + '</span></p>' : '') +
       '<div class="field"><label for="scCard">內碼（8 碼，可用讀卡機）</label><input id="scCard" name="card" class="card-input" inputmode="numeric" autocomplete="off" required pattern="\\d{8}|\\d{10}"></div>' +
@@ -871,10 +892,10 @@ function canGate(space) {
 function bindTaskButtons(root, after) {
   root.querySelectorAll('[data-done]').forEach((b) => {
     b.onclick = async () => {
-      // 核對：再輸入一次在卡機上打的內碼，和工作一致才算完成（卡機打錯的話卡會讀不到）
       const v = await openDialog('確認已在卡機上完成', '<p>' + esc(b.dataset.desc) + '</p>' +
-        '<div class="field"><label for="dnCard">請輸入你剛才在卡機上輸入的內碼（核對用）</label><input id="dnCard" name="confirmCard" class="card-input" inputmode="numeric" autocomplete="off" required pattern="\\d{8}|\\d{10}"></div>', '已完成');
-      if (v && await act(b, 'task.done', { id: b.dataset.done, confirmCard: v.confirmCard }, '已完成')) after();
+        '<p class="cardno mono" style="font-size:1.8rem;font-weight:700;letter-spacing:.12em;margin:4px 0">' + esc(b.dataset.card) + '</p>' +
+        '<p class="small muted">之後若刷不進去，申請人可以回報，或在登記單按「重新設定」再設一次。</p>', '已完成');
+      if (v && await act(b, 'task.done', { id: b.dataset.done }, '已完成')) after();
     };
   });
   root.querySelectorAll('[data-fill]').forEach((b) => {
@@ -897,11 +918,51 @@ function bindTaskButtons(root, after) {
 async function viewTasks(view) {
   const all = location.hash.indexOf('all') !== -1;
   const d = await api('task.list', { scope: all ? 'all' : 'pending' });
-  view.innerHTML = '<h1>卡機工作</h1><p class="row"><span class="muted">' + (all ? '最近 300 筆（含已完成）' : '待處理（刪除卡號排最前面）') + '</span>' +
-    '<button type="button" class="small" id="toggleAll">' + (all ? '只看待處理' : '看全部紀錄') + '</button></p>' +
-    (d.rows.length ? d.rows.map(taskCard).join('') : '<div class="card"><p class="muted">沒有待處理的卡機工作。</p></div>');
+  const head = '<h1>卡機工作</h1><p class="row"><span class="muted">' + (all ? '最近 300 筆（含已完成）' : '待處理') + '</span>' +
+    '<button type="button" class="small" id="toggleAll">' + (all ? '只看待處理' : '看全部紀錄') + '</button></p>';
+  if (all) {
+    view.innerHTML = head + (d.rows.length ? d.rows.map(taskCard).join('') : '<div class="card"><p class="muted">沒有紀錄。</p></div>');
+  } else {
+    const dels = d.rows.filter((t) => t['類型'] === '刪除卡號');
+    const adds = d.rows.filter((t) => t['類型'] === '新增卡號');
+    const section = (title, list, kind, doneText) => '<section class="card"><div class="row" style="justify-content:space-between"><h2>' + esc(title) + '（' + list.length + '）</h2>' +
+      (list.some((t) => t['卡號']) ? '<span class="row"><button type="button" data-print="' + kind + '">列印清單</button>' +
+        '<button type="button" class="primary" data-all="' + kind + '">' + esc(doneText) + '</button></span>' : '') + '</div>' +
+      (list.length ? list.map(taskCard).join('') : '<p class="muted">沒有。</p>') + '</section>';
+    view.innerHTML = head +
+      '<p class="small muted">可以拿「列印清單」到卡機一筆一筆輸入內碼，做完回來按「全部已…完畢」；也可以單筆按完成。</p>' +
+      section('待刪除（請優先）', dels, 'del', '全部已刪除完畢') + section('待新增', adds, 'add', '全部已設定完畢');
+    const pick = (kind) => (kind === 'del' ? dels : adds).filter((t) => t['卡號']);
+    view.querySelectorAll('[data-print]').forEach((b) => { b.onclick = () => printTaskList(b.dataset.print === 'del' ? '刪除卡號清單' : '新增卡號清單', pick(b.dataset.print)); });
+    view.querySelectorAll('[data-all]').forEach((b) => {
+      b.onclick = async () => {
+        const list = pick(b.dataset.all);
+        const verb = b.dataset.all === 'del' ? '刪除' : '設定';
+        const ok = await confirmDlg('確認全部已在卡機' + verb + '完畢？', '共 ' + list.length + ' 筆：' + list.map((t) => t['卡號'] + ' ' + t['姓名']).join('、'), '全部已' + verb + '完畢');
+        if (!ok) return;
+        const r = await act(b, 'task.doneMany', { ids: list.map((t) => t['工作編號']) });
+        if (!r) return;
+        toast('已完成 ' + r.done.length + ' 筆' + (r.skipped.length ? '；略過 ' + r.skipped.length + ' 筆：' + r.skipped.map((x) => x.id + ' ' + x.reason).join('、') : ''), !!r.skipped.length);
+        viewTasks(view);
+      };
+    });
+  }
   $('#toggleAll').onclick = () => { history.replaceState(null, '', all ? '#/tasks' : '#/tasks?all'); viewTasks(view); };
   bindTaskButtons(view, () => viewTasks(view));
+}
+
+/** 列印卡機工作清單：錄卡人員拿著到卡機一筆一筆輸入內碼。 */
+function printTaskList(title, list) {
+  const now = new Date().toLocaleString('zh-TW', { hour12: false });
+  $('#printSheet').innerHTML = '<h1>' + esc(title) + '</h1><p class="sub">列印時間 ' + esc(now) + '　共 ' + list.length + ' 筆　做完請回系統按「全部已完畢」</p>' +
+    '<table class="list"><thead><tr><th style="width:6%">✓</th><th style="width:20%">內碼</th><th>姓名</th><th>學號</th><th style="width:9%">座位</th><th style="width:12%">空間</th><th>備註</th></tr></thead><tbody>' +
+    list.map((t) => '<tr><td>☐</td><td style="font-family:ui-monospace,Menlo,monospace;font-size:12pt;font-weight:700;letter-spacing:.08em">' + esc(t['卡號']) + '</td><td>' + esc(t['姓名']) + '</td><td>' + esc(t['學號']) + '</td><td>' + esc(t['座位']) + '</td><td>' + esc(t['空間']) + '</td><td>' + esc(t['備註']) + '</td></tr>').join('') +
+    '</tbody></table><div class="office">錄卡人員：＿＿＿＿＿＿　完成日期：＿＿＿＿＿＿</div>';
+  $('#printSheet').style.zoom = '';
+  document.body.classList.add('printing');
+  const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  window.print();
 }
 ROUTES.unshift([/^#\/tasks\?all$/, viewTasks, true]);
 

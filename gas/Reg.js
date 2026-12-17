@@ -103,11 +103,22 @@ function regApprove_(payload, actor) {
   requireDuty_(actor, space, DUTY_APPROVER);
   const check = approveCheck(reg, space, readRows_(regSheet_()), payload, settings_());
   if (check.errors.length) throw new AppError('BAD_REQUEST', check.errors.join('；'), { errors: check.errors });
-  const r = updateRow_(regSheet_(), reg, Object.assign({ '狀態': REG_WAIT_READ, '核可時間': now_(), '核可經手': actor.email }, check.fields), actor);
-  writeLog_(actor, '核可', '登記單', reg['單號'], r.before, r.after, '', '網頁');
-  sendMail_(r.row['Email'], mailApproved(r.row, space));
+  // 這個人之前登記過內碼（別間教室或上一期）就沿用：不必再來讀卡，直接排新增卡號工作給錄卡人員
+  const regs = readRows_(regSheet_());
+  const known = knownCard(regs, reg['學號'], reg['單號']);
+  const reuse = known && !cardConflict(regs, readRows_(changeSheet_()), known.card, reg['學號']) ? known : null;
+  const fields = Object.assign({ '狀態': REG_WAIT_READ, '核可時間': now_(), '核可經手': actor.email }, check.fields);
+  if (reuse) Object.assign(fields, { '狀態': REG_WAIT_RECORD, '卡號': reuse.card, '讀卡時間': now_(), '讀卡經手': '沿用 ' + reuse.from });
+  const r = updateRow_(regSheet_(), reg, fields, actor);
+  writeLog_(actor, '核可', '登記單', reg['單號'], r.before, r.after, reuse ? '沿用內碼（來自 ' + reuse.from + '）' : '', '網頁');
+  sendMail_(r.row['Email'], mailApproved(r.row, space, reuse ? reuse.card : ''));
   const gates = dutyEmails_(space, DUTY_GATE);
-  sendMail_(gates, mailGateApproved(r.row, space, adminUrl_('reg/' + reg['單號'])));
+  if (reuse) {
+    notifyTasks_(createTasks_([{ '類型': TASK_ADD, '空間': reg['空間'], '卡號': reuse.card, '學號': reg['學號'], '姓名': reg['姓名'],
+      '座位': r.row['座位'], '登記單號': reg['單號'], '來源單號': reg['單號'], '備註': '新申請開通（沿用 ' + reuse.from + ' 的內碼）' }]));
+  } else {
+    sendMail_(gates, mailGateApproved(r.row, space, adminUrl_('reg/' + reg['單號'])));
+  }
   const occ = occupancy(readRows_(regSheet_()), space);
   notifyWatchers_(space, '核可 ' + reg['單號'] + ' ' + reg['姓名'], [
     actor.email + ' 核可了 ' + reg['單號'] + ' ' + reg['姓名'] + '（' + reg['學號'] + '），座位 ' + (r.row['座位'] || '—') + '，期間 ' + r.row['核准起始日'] + ' ～ ' + r.row['核准結束日'] + '。',
