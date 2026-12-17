@@ -48,10 +48,14 @@ function pendingFor(tasks, regId) {
   return (tasks || []).filter(function (t) { return t['登記單號'] === regId && t['狀態'] === TASK_PENDING; });
 }
 
+/** 卡號未登記的刪除工作用空字串當卡號；錄卡人員完成時要填實際刪掉的卡號，或確認卡機上沒有。 */
+var UNKNOWN_CARD = '';
+
 /**
  * 登記單要結束（到期、提前結束、取消）時的處理。
  * 回傳 { cancelTaskIds（還沒做的新增卡號改已取消）, deleteCards（要新增刪除卡號工作的卡）, state（下一個狀態） }。
- * 卡機上沒有卡、也沒有待刪的工作時直接終止：用過的（使用中、待刪卡）→ 已結束，還沒開通的 → 已作廢。
+ * 用過的（使用中、待刪卡）就算系統沒記到卡號，也產生一筆「卡號未登記」的刪除工作，避免卡機上還有卡、人還進得去。
+ * 還沒開通、卡機上也沒有卡的 → 已作廢。
  */
 function endPlan(reg, tasks) {
   const pending = pendingFor(tasks, reg['單號']);
@@ -59,9 +63,11 @@ function endPlan(reg, tasks) {
   const pendingDel = pending.filter(function (t) { return t['類型'] === TASK_DEL; }).map(function (t) { return t['卡號']; });
   const cards = machineCards(reg);
   const deleteCards = cards.filter(function (c) { return pendingDel.indexOf(c) === -1; });
+  const used = [REG_ACTIVE, REG_WAIT_DELETE].indexOf(reg['狀態']) !== -1;
+  if (used && !cards.length && !pendingDel.length) deleteCards.push(UNKNOWN_CARD);
   let state;
-  if (cards.length || pendingDel.length) state = REG_WAIT_DELETE;
-  else state = [REG_ACTIVE, REG_WAIT_DELETE].indexOf(reg['狀態']) !== -1 ? REG_ENDED : REG_VOID;
+  if (deleteCards.length || pendingDel.length) state = REG_WAIT_DELETE;
+  else state = used ? REG_ENDED : REG_VOID;
   return { cancelTaskIds: cancelTaskIds, deleteCards: deleteCards, state: state };
 }
 
@@ -93,6 +99,6 @@ function afterTaskDone(reg, task, tasksAfter, nowText) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    TASK_ADD, TASK_DEL, TASK_PENDING, TASK_DONE, TASK_CANCELLED, nextTaskId, sortTasks, pendingFor, endPlan, afterTaskDone,
+    TASK_ADD, TASK_DEL, TASK_PENDING, TASK_DONE, TASK_CANCELLED, UNKNOWN_CARD, nextTaskId, sortTasks, pendingFor, endPlan, afterTaskDone,
   };
 }

@@ -27,7 +27,8 @@
   .roles td:first-child { white-space: nowrap; font-weight: 600; }
   .mail { border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); padding: 10px 14px; margin: 10px 0 16px; font-size: .9rem; }
   .mail .h { font-size: .82rem; color: var(--muted); border-bottom: 1px dashed var(--line); padding-bottom: 6px; margin-bottom: 6px; }
-  .mail pre { white-space: pre-wrap; font: inherit; margin: 0; }
+  .mail pre { white-space: pre-wrap; font: inherit; margin: 0; overflow-wrap: anywhere; }
+  .guide p, .guide li, .guide dd, .mail .h { overflow-wrap: anywhere; }
   .flow { width: 100%; height: auto; margin: 8px 0 4px; }
   .flow text { font: 13px system-ui, "PingFang TC", "Noto Sans TC", sans-serif; fill: var(--text); }
   .flow .box { fill: var(--card); stroke: var(--accent); stroke-width: 1.5; }
@@ -245,6 +246,8 @@
   <p class="zh">打開「卡機工作」，照清單到卡機上新增或刪除卡號，做完按「已在卡機完成」。<strong>刪除卡號排在最前面，請優先處理</strong>（遺失、到期、離開）。新增完成後，申請人會自動收到開通信。</p>
   <p class="en">Open “卡機工作” (card-reader tasks), add or remove the card numbers on the door reader, then click “已在卡機完成” (done). <strong>Removals are listed first – handle them first.</strong> The applicant is emailed automatically when the card is added.</p>
   <figure class="shot"><img src="img/d1-tasks.png" alt="卡機工作 Card-reader tasks" loading="lazy"></figure>
+  <p class="zh"><strong>卡號未登記的刪除工作</strong>（多半是舊表複製來、系統沒有卡號的人）：依姓名、座位在卡機上找到他的卡刪除，按完成時輸入實際刪掉的卡號；確認卡機上沒有這個人，要勾選並說明。這是為了避免系統結束了，卡機上還留著卡。</p>
+  <p class="en"><strong>Removal tasks with no card number on record</strong> (usually people imported from the old sheet): find the card on the door reader by name and seat, delete it, and enter the card number you deleted. If the person has no card on the reader, tick the box and explain how you checked. This prevents cards staying active on the reader after access ends.</p>
   <figure class="shot narrow"><img src="img/d2-done-dialog.png" alt="確認完成 Confirm done" loading="lazy"></figure>
 
   <h2 id="items"><span class="zh">物品登記人</span><span class="en">Equipment registrar</span></h2>
@@ -267,6 +270,9 @@
   <p class="en">System settings hold the day and month limits and auto-extension switches. Priority by identity: one line per identity, smaller numbers first (1 uses the graduate rules, 2+ the exchange/other rules). Accounts: add Admin (Super only) or Staff.</p>
   <div class="two"><figure class="shot"><img src="img/g5-settings.png" alt="系統設定 System settings" loading="lazy"></figure>
     <figure class="shot"><img src="img/g6-accounts.png" alt="帳號 Accounts" loading="lazy"></figure></div>
+  <h3><span class="zh">補／改卡號、直接修改</span><span class="en">Add or correct a card number; direct edit</span></h3>
+  <p class="zh">舊表複製來沒有卡號、卡號打錯、或已申請還沒過卡的人，Admin、Super 可在登記單按「補／改卡號」：選「卡機上已經是這個卡號」只更正紀錄，或「要到卡機上設定」產生新增工作；舊卡號可要求從卡機刪除。首頁會列出「使用中但沒有卡號」的人。Super 另有「直接修改」，不經流程改資料，要填原因並記 LOG。</p>
+  <p class="en">For people with a missing or wrong card number (e.g. imported from the old sheet) or approved but not yet set up, Admin and Super use “補／改卡號” on the registration: either correct the record only (the card is already on the reader) or queue a card-reader task; the old card can be queued for removal. The dashboard lists active registrations with no card. Super can also edit records directly, with a reason that is logged.</p>
   <p class="zh small muted">Super 另有「舊表複製」（從舊門禁試算表只讀、只複製已發卡的人，先預覽再複製）與「LOG」。</p>
   <p class="en small muted">Super also has the legacy-sheet import (read-only, preview first) and the audit log.</p>
 

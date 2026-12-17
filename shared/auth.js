@@ -25,6 +25,10 @@ var PERMISSIONS = {
   'manage.view': MANAGERS,
   'manage.work': MANAGERS,
   'reg.cancel': [ROLE_ADMIN, ROLE_SUPER],
+  // 補／改卡號（舊表複製、沒過卡、卡號有誤）
+  'card.edit': [ROLE_ADMIN, ROLE_SUPER],
+  // 直接修改登記單資料（不經流程，要填原因、記 LOG）
+  'data.edit': [ROLE_SUPER],
   'space.edit': [ROLE_ADMIN, ROLE_SUPER],
   'settings.edit': [ROLE_ADMIN, ROLE_SUPER],
   'user.manage': [ROLE_ADMIN, ROLE_SUPER],

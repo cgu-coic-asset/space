@@ -185,10 +185,12 @@ function changeApply_(payload, actor) {
   const newTasks = [];
   v.regs.forEach(function (r) {
     const pendingDel = pendingFor(allTasks, r['單號']).filter(function (t) { return t['類型'] === TASK_DEL; }).map(function (t) { return t['卡號']; });
-    machineCards(r).forEach(function (card) {
-      if (pendingDel.indexOf(card) !== -1) return;
+    // 系統沒記到卡號也要刪：產生「卡號未登記」的刪除工作，由錄卡人員到卡機找出來刪
+    const cards = machineCards(r).length ? machineCards(r) : (pendingDel.length ? [] : [UNKNOWN_CARD]);
+    cards.forEach(function (card) {
+      if (card && pendingDel.indexOf(card) !== -1) return;
       newTasks.push({ '類型': TASK_DEL, '空間': r['空間'], '卡號': card, '學號': r['學號'], '姓名': r['姓名'], '座位': r['座位'],
-        '登記單號': r['單號'], '來源單號': chg['單號'], '備註': '換卡（' + chg['原因'] + '）停用舊卡' });
+        '登記單號': r['單號'], '來源單號': chg['單號'], '備註': '換卡（' + chg['原因'] + '）停用舊卡' + (card ? '' : '（卡號未登記，請依姓名、座位在卡機上找）') });
     });
   });
   const created = createTasks_(newTasks);

@@ -18,7 +18,21 @@ function taskDone_(payload, actor) {
   if (!task) throw new AppError('NOT_FOUND', '找不到工作 ' + payload.id);
   requireDuty_(actor, spacesByCode_()[task['空間']], [DUTY_GATE, DUTY_RECORDER]);
   if (task['狀態'] !== TASK_PENDING) throw new AppError('BAD_REQUEST', '這筆工作已經' + task['狀態']);
-  const t = updateRow_(sh, task, { '狀態': TASK_DONE, '完成時間': now_(), '完成經手': actor.email }, actor);
+  const done = { '狀態': TASK_DONE, '完成時間': now_(), '完成經手': actor.email };
+  // 卡號未登記的刪除工作：要填實際刪掉的卡號，或確認卡機上沒有這個人的卡（要寫原因）
+  if (task['類型'] === TASK_DEL && !task['卡號']) {
+    if (payload.notOnMachine) {
+      const why = String(payload.note || '').trim();
+      if (!why) throw new AppError('BAD_REQUEST', '請說明怎麼確認卡機上沒有這個人的卡');
+      done['備註'] = [task['備註'], '確認卡機上沒有：' + why].filter(Boolean).join('；');
+    } else {
+      const c = normalizeCard(payload.card);
+      if (!c.ok) throw new AppError('BAD_REQUEST', '這筆卡號未登記：請輸入在卡機上實際刪掉的卡號（8 位），或勾選「卡機上沒有這個人的卡」並說明');
+      done['卡號'] = c.card;
+      done['備註'] = [task['備註'], '卡號未登記，刪除時補記'].filter(Boolean).join('；');
+    }
+  }
+  const t = updateRow_(sh, task, done, actor);
   writeLog_(actor, '卡機工作完成', '卡機工作', task['工作編號'], t.before, t.after, task['類型'] + ' ' + task['卡號'], '網頁');
 
   const tasksAfter = readRows_(sh);

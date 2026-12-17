@@ -25,6 +25,8 @@ function dashboard_(payload, actor) {
     const todo = {
       waitForm: cando.approve ? mine.filter(function (r) { return r['狀態'] === REG_WAIT_FORM; }).map(brief) : [],
       waitRead: cando.gate ? mine.filter(function (r) { return r['狀態'] === REG_WAIT_READ; }).map(function (r) { return Object.assign(brief(r), { '讀卡期限': readDeadline(r, settings_()) }); }) : [],
+      // 使用中但系統沒有卡號（多半是舊表複製來的）：要補，否則結束時不知道要刪哪張卡
+      noCard: cando.approve || cando.gate ? mine.filter(function (r) { return r['狀態'] === REG_ACTIVE && !r['卡號'] && !machineCards(r).length; }).map(brief) : [],
       unconfirmed: cando.approve || cando.gate ? unconfirmed(mine, today_()).map(function (r) { return Object.assign(brief(r), { '確認期限': r['確認期限'], '確認期別': r['確認期別'] }); }) : [],
       tasks: cando.record ? sortTasks(tasks.filter(function (t) { return t['空間'] === code && t['狀態'] === TASK_PENDING; })).map(publicRow_) : [],
       // 開通 14 天內、還沒登記任何物品的（提醒物品登記人）

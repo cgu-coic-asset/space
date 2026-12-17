@@ -32,6 +32,8 @@ function regGet_(payload, actor) {
       approve: canDuty(actor, space, DUTY_APPROVER), gate: canDuty(actor, space, DUTY_GATE),
       record: canDuty(actor, space, [DUTY_GATE, DUTY_RECORDER]), items: canDuty(actor, space, DUTY_ITEMS),
       cancel: can(actor.role, 'reg.cancel'),
+      card: can(actor.role, 'card.edit'),
+      edit: can(actor.role, 'data.edit'),
     },
   };
   if (reg['狀態'] === REG_WAIT_APPROVE || reg['狀態'] === REG_WAIT_FORM) {
@@ -319,6 +321,92 @@ function regRemindConfirm_(payload, actor) {
   sendMail_(reg['Email'], mailConfirmUse(reg, space, confirmUrl_(reg['確認碼']), reg['確認期限']));
   writeLog_(actor, '再寄使用確認', '登記單', reg['單號'], '', '', '', '網頁');
   return { ok: true };
+}
+
+/**
+ * 補／改卡號（Admin、Super）：舊表複製、還沒過卡、卡號有誤時用。一定要填原因。
+ * payload：{ id, card, mode: 'onMachine'（卡機上已經是這個卡號，只更正紀錄）| 'toMachine'（要到卡機設定，產生新增工作）,
+ *            removeOld（舊卡號要從卡機刪除，產生刪除工作）, reason }
+ */
+function regSetCard_(payload, actor) {
+  const reg = findReg_(payload.id);
+  const space = spacesByCode_()[reg['空間']] || {};
+  if ([REG_WAIT_RECORD, REG_ACTIVE].indexOf(reg['狀態']) === -1) throw new AppError('BAD_REQUEST', '只有待錄卡、使用中的單可以補／改卡號（待讀卡請用讀卡）');
+  const reason = String(payload.reason || '').trim();
+  if (!reason) throw new AppError('BAD_REQUEST', '請填原因');
+  if (['onMachine', 'toMachine'].indexOf(payload.mode) === -1) throw new AppError('BAD_REQUEST', '請選卡機上的狀況');
+  const c = normalizeCard(payload.card);
+  if (!c.ok) throw new AppError('BAD_REQUEST', c.error);
+  const conflict = cardConflict(readRows_(regSheet_()), readRows_(changeSheet_()), c.card, reg['學號']);
+  if (conflict) throw new AppError('DUPLICATE', '卡號 ' + c.card + ' 目前登記在 ' + conflict['姓名'] + '（' + conflict['學號'] + '，' + conflict['單號'] + '）名下');
+  const old = reg['卡號'];
+  if (old === c.card && payload.mode === 'onMachine' && machineCards(reg).indexOf(c.card) !== -1) throw new AppError('BAD_REQUEST', '卡號沒有改變');
+
+  const tasks = readRows_(taskSheet_());
+  // 還沒做的新增卡號（舊卡號）一律取消，避免錄卡人員設錯卡
+  const pendingAdd = pendingFor(tasks, reg['單號']).filter(function (t) { return t['類型'] === TASK_ADD; }).map(function (t) { return t['工作編號']; });
+  if (pendingAdd.length) {
+    updateRowsWhere_(taskSheet_(), function (t) {
+      return pendingAdd.indexOf(t['工作編號']) !== -1 ? { '狀態': TASK_CANCELLED, '完成時間': now_(), '完成經手': actor.email, '備註': '改卡號：' + reason } : null;
+    });
+  }
+  let machine = machineCards(reg);
+  const newTasks = [];
+  if (old && old !== c.card && machine.indexOf(old) !== -1) {
+    // 舊卡號：要刪就產生刪除工作（刪完才從機上卡號拿掉）；不刪表示舊紀錄是錯的
+    if (payload.removeOld) newTasks.push({ '類型': TASK_DEL, '卡號': old, '備註': '改卡號，刪除舊卡：' + reason });
+    else machine = machine.filter(function (x) { return x !== old; });
+  } else if (old && old !== c.card && payload.removeOld) {
+    newTasks.push({ '類型': TASK_DEL, '卡號': old, '備註': '改卡號，刪除舊卡：' + reason });
+  }
+  const changes = { '卡號': c.card };
+  if (payload.mode === 'onMachine') {
+    if (machine.indexOf(c.card) === -1) machine.push(c.card);
+    if (reg['狀態'] === REG_WAIT_RECORD) { changes['狀態'] = REG_ACTIVE; changes['開通時間'] = now_(); }
+  } else {
+    newTasks.push({ '類型': TASK_ADD, '卡號': c.card, '備註': '改卡號，設定新卡：' + reason });
+  }
+  changes['機上卡號'] = machine.join(',');
+  const r = updateRow_(regSheet_(), reg, changes, actor);
+  const created = createTasks_(newTasks.map(function (t) {
+    return Object.assign({ '空間': reg['空間'], '學號': reg['學號'], '姓名': reg['姓名'], '座位': reg['座位'], '登記單號': reg['單號'], '來源單號': reg['單號'] }, t);
+  }));
+  writeLog_(actor, '補改卡號', '登記單', reg['單號'], r.before, r.after,
+    reason + '（' + (payload.mode === 'onMachine' ? '卡機上已是這個卡號' : '要到卡機設定') + (payload.removeOld ? '，刪除舊卡' : '') + '）', '網頁');
+  notifyTasks_(created);
+  return { reg: publicRow_(r.row), tasks: created.length, space: space['空間代碼'] };
+}
+
+/** Super 直接修改登記單（不經流程）：只能改這些欄位，一定要填原因，前後值記 LOG。 */
+var DIRECT_EDIT_FIELDS = ['姓名', 'Email', '手機', '系所', '指導教授', '身分', '國籍', '入學期程', '座位', '核准起始日', '核准結束日',
+  '卡號', '機上卡號', '順位', '管理備註'];
+
+function regAdminEdit_(payload, actor) {
+  const reg = findReg_(payload.id);
+  const reason = String(payload.reason || '').trim();
+  if (!reason) throw new AppError('BAD_REQUEST', '請填修改原因');
+  const input = payload.fields || {};
+  const changes = {};
+  const errors = [];
+  DIRECT_EDIT_FIELDS.forEach(function (f) {
+    if (!(f in input)) return;
+    let v = String(input[f] === null || input[f] === undefined ? '' : input[f]).trim();
+    if ((f === '核准起始日' || f === '核准結束日') && v) { v = normalizeDate(v); if (!v) errors.push(f + '格式不對'); }
+    if (f === '卡號' && v) { const c = normalizeCard(v); if (!c.ok) errors.push(c.error); else v = c.card; }
+    if (f === '機上卡號' && v) {
+      const list = v.split(/[,，\s]+/).filter(Boolean).map(normalizeCard);
+      if (list.some(function (c) { return !c.ok; })) errors.push('機上卡號要是 8 位數字（多張用逗號分隔）');
+      else v = list.map(function (c) { return c.card; }).join(',');
+    }
+    if (f === '順位' && v && !normalizeTier(v)) errors.push('順位要是 1～' + MAX_TIER + ' 的整數');
+    if (f === '座位') v = v.toUpperCase();
+    changes[f] = v;
+  });
+  if (errors.length) throw new AppError('BAD_REQUEST', errors.join('；'));
+  const r = updateRow_(regSheet_(), reg, changes, actor);
+  if (!Object.keys(r.after).length) throw new AppError('BAD_REQUEST', '沒有任何改變');
+  writeLog_(actor, '直接修改', '登記單', reg['單號'], r.before, r.after, reason, '網頁');
+  return { reg: publicRow_(r.row) };
 }
 
 function regNote_(payload, actor) {
