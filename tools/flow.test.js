@@ -555,3 +555,33 @@ test('每月使用確認：寄確認連結，回「仍在使用」或「不再�
   ok(sim.call('reg.remindConfirm', { id: c }, GATE));
   assert.ok(mailTo(sim, 'm1000003@cgu.edu.tw')[0].subject.includes('仍在使用'));
 });
+
+test('順位可以是任意正整數：1、2、3… 依數字排，同數字依交齊先後；順位 2 以上用交換生規則', () => {
+  const sim = ready({ capacity: '9' });
+  err(sim.call('settings.save', { tiers: [{ '身分': 'TEEP', '順位': '0' }] }, SEC), /1～99/);
+  ok(sim.call('settings.save', { tiers: [
+    { '身分': '碩士生 Master', '順位': '1' }, { '身分': '博士生 PhD', '順位': '1' }, { '身分': '專任助理/教師 Staff/Faculty', '順位': '2' },
+    { '身分': 'TEEP', '順位': '3' }, { '身分': '短期交換學生 Exchange', '順位': '4' },
+  ] }, SEC));
+  const short = sim.run(`addMonthsInclusive('${sim.today}', 3)`);
+  const q = (sid, idn) => {
+    const id = ok(apply(sim, sid, { '身分': idn, '預計結束日': idn.indexOf('碩士') === 0 ? sim.run(`addMonthsInclusive('${sim.today}', 6)`) : short })).reg['單號'];
+    ok(sim.call('reg.uploadScan', { id, mime: 'image/png', data: 'iVBORw==' }, SEC));
+    ok(sim.call('reg.signed', { id }, SEC));
+    return id;
+  };
+  const ex = q('E1150001', '短期交換學生 Exchange');
+  const teep = q('T1150001', 'TEEP');
+  const ra = q('A1150001', '專任助理/教師 Staff/Faculty');
+  const ms = q('M1000001', '碩士生 Master');
+  const d = ok(sim.call('dashboard', {}, SEC)).spaces.find((s) => s.code === 'Lab0306');
+  assert.deepStrictEqual(d.queue.map((x) => x['單號']), [ms, ra, teep, ex]);
+  assert.deepStrictEqual(d.queue.map((x) => x['順位']), ['1', '2', '3', '4']);
+  // 順位 3 的人也套用較短期間（3 個月）
+  err(apply(sim, 'T1150002', { '身分': 'TEEP' }), /最長 3 個月/);
+  // 移到第 2 位就算那一段（順位 2）
+  ok(sim.call('reg.move', { id: ex, to: 2, reason: '計畫需要' }, SEC));
+  const after = ok(sim.call('dashboard', {}, SEC)).spaces.find((s) => s.code === 'Lab0306').queue;
+  assert.deepStrictEqual(after.map((x) => x['單號']), [ms, ex, ra, teep]);
+  assert.strictEqual(after[1]['順位'], '2');
+});

@@ -56,7 +56,7 @@ function categories_() {
 /** 身分 → 順位對照（「身分順位」分頁；空白用預設）。 */
 function tierMap_() {
   const out = {};
-  readRows_(tierSheet_()).forEach(function (r) { if (r['身分']) out[r['身分']] = String(r['順位']) === '1' ? '1' : '2'; });
+  readRows_(tierSheet_()).forEach(function (r) { if (r['身分']) out[r['身分']] = normalizeTier(r['順位']) || '2'; });
   return out;
 }
 

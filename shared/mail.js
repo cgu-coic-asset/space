@@ -334,7 +334,7 @@ function mailStatusReport(space, data, url) {
     '',
     '昨日以來的變動（' + data.changes.length + '）',
   ].concat(data.changes.map(function (c) { return '・' + c; }), ['', '候補排序（' + data.queue.length + '）'],
-    data.queue.map(function (r, i) { return (i + 1) + '. ' + (String(r['順位']) === '2' ? '［第二順位］' : '') + r['單號'] + ' ' + r['姓名'] + '（' + r['學號'] + '）' + (r['排序說明'] ? '　※' + r['排序說明'] : ''); }),
+    data.queue.map(function (r, i) { return (i + 1) + '. ' + (String(r['順位'] || '1') !== '1' ? '［第 ' + r['順位'] + ' 順位］' : '') + r['單號'] + ' ' + r['姓名'] + '（' + r['學號'] + '）' + (r['排序說明'] ? '　※' + r['排序說明'] : ''); }),
     ['', '未確認使用（過了回覆期限）（' + (data.unconfirmed || []).length + '）'],
     (data.unconfirmed || []).map(function (r) { return '・' + line(r) + '　期限 ' + r['確認期限']; }),
     ['', '核可後到刪卡完成前（' + data.active.length + '）'], data.active.map(function (r) { return '・' + line(r) + '　' + r['狀態']; }));

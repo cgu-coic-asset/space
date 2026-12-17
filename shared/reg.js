@@ -41,19 +41,35 @@ var REG_STATE_EN = {
 var IDENTITIES = ['碩士生 Master', '博士生 PhD', 'TEEP', 'IIPP', '短期交換學生 Exchange', '專任助理/教師 Staff/Faculty'];
 
 /**
- * 候補順位：在學研究生第一順位，交換生及其他第二順位（排在所有第一順位之後）。
- * 「身分順位」分頁可以改；沒列到的身分算第二順位。
+ * 候補順位：正整數，數字越小越前面；同一順位內依簽名表交齊先後。
+ * 規則分兩組：順位 1 用研究生規則（空間的最長使用月數，預設不自動延長）；順位 2 以上用「交換生及其他」規則
+ * （第二順位最長使用月數、預設無人候補自動延長）。
+ * 「身分順位」分頁可以改；沒列到的身分算順位 2。
  */
 var DEFAULT_TIERS = { '碩士生 Master': '1', '博士生 PhD': '1' };
-var TIER_LABELS = { '1': '第一順位（在學研究生）', '2': '第二順位（交換生及其他）' };
+var MAX_TIER = 99;
+
+function normalizeTier(v) {
+  const n = parseInt(v, 10);
+  return n >= 1 && n <= MAX_TIER ? String(n) : '';
+}
 
 function tierOf(identity, tierMap) {
   const map = tierMap && Object.keys(tierMap).length ? tierMap : DEFAULT_TIERS;
-  return String(map[identity] || '2') === '1' ? '1' : '2';
+  return normalizeTier(map[identity]) || '2';
 }
 
 function regTier(r) {
-  return String((r || {})['順位']) === '2' ? '2' : '1';
+  return normalizeTier((r || {})['順位']) || '1';
+}
+
+/** 順位 1 以外都套用「交換生及其他」那組規則。 */
+function isOtherTier(tier) {
+  return String(tier) !== '1';
+}
+
+function tierLabel(tier) {
+  return '第 ' + tier + ' 順位' + (String(tier) === '1' ? '（研究生規則）' : '');
 }
 
 /** 還沒有學號的人（交換生等）由系統給臨時編號：X＋年份＋三位流水號，例 X2026001。 */
@@ -258,7 +274,7 @@ function approvalQueue(regs, spaceCode) {
   const key = function (r) { const n = parseFloat(r['排序']); return isNaN(n) ? Infinity : n; };
   return (regs || []).filter(function (r) { return r['空間'] === spaceCode && r['狀態'] === REG_WAIT_APPROVE; })
     .sort(function (a, b) {
-      return (regTier(a) - regTier(b)) || (key(a) - key(b)) || String(a['簽名表交齊時間']).localeCompare(String(b['簽名表交齊時間'])) ||
+      return (Number(regTier(a)) - Number(regTier(b))) || (key(a) - key(b)) || String(a['簽名表交齊時間']).localeCompare(String(b['簽名表交齊時間'])) ||
         String(a['單號']).localeCompare(String(b['單號']));
     });
 }
@@ -385,7 +401,7 @@ function readDeadline(reg, settings) {
  */
 function autoExtendEnd(reg, space, queueLength, settings) {
   const tier = regTier(reg);
-  if (queueLength > 0 || !settingYes(settings, tier === '2' ? '第二順位無人候補自動延長' : '第一順位無人候補自動延長')) return '';
+  if (queueLength > 0 || !settingYes(settings, isOtherTier(tier) ? '第二順位無人候補自動延長' : '第一順位無人候補自動延長')) return '';
   const end = normalizeDate(reg['核准結束日']);
   return end ? addMonthsInclusive(addDays(end, 1), maxMonths(space, settings, tier)) : '';
 }
@@ -448,7 +464,7 @@ function regForApplicant(reg) {
 if (typeof module !== 'undefined') {
   module.exports = {
     REG_WAIT_FORM, REG_WAIT_APPROVE, REG_WAIT_READ, REG_WAIT_RECORD, REG_ACTIVE, REG_WAIT_DELETE, REG_ENDED, REG_VOID,
-    REG_REJECTED, REG_STATES, REG_FINAL_STATES, REG_OCCUPY_STATES, REG_STATE_EN, IDENTITIES, DEFAULT_TIERS, TIER_LABELS, tierOf, regTier,
+    REG_REJECTED, REG_STATES, REG_FINAL_STATES, REG_OCCUPY_STATES, REG_STATE_EN, IDENTITIES, DEFAULT_TIERS, MAX_TIER, normalizeTier, tierOf, regTier, isOtherTier, tierLabel,
     nextTempSid, isTempSid, readDeadline, autoExtendEnd, confirmPeriodToday, confirmTargets, unconfirmed, APPLY_FIELDS, MASK,
     REG_MASK_FIELDS, APPLY_LIMITS, botCheck, rateCheck, nextId, normalizeStudentId, phoneDigits, contactMatches, normalizeCard, machineCards, withMachineCard, isFinal,
     openRegFor, validateApplication, formDeadline, occupying, occupancy, approvalQueue, nextQueueOrder, moveInQueue, applicantQueueStatus, approveCheck, cardConflict,

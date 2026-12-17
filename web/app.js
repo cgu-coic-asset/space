@@ -342,13 +342,13 @@ async function viewApply(view, code) {
     '</form>';
   const start = $('#a-start'), end = $('#a-end'), ident = $('#a-id');
   // 交換生等（第二順位）期間上限較短，候補排在研究生之後
-  const months = () => (tierOf(ident.value, init.tiers) === '2' ? s.maxMonths2 : s.maxMonths);
+  const months = () => (isOtherTier(tierOf(ident.value, init.tiers)) ? s.maxMonths2 : s.maxMonths);
   const syncEnd = () => {
     const max = start.value ? addMonthsInclusive(start.value, months()) : '';
     end.min = start.value || today;
     end.max = max;
     if ((!end.value || (max && end.value > max)) && max) end.value = max;
-    $('#a-end-hint-text').textContent = tierOf(ident.value, init.tiers) === '2'
+    $('#a-end-hint-text').textContent = isOtherTier(tierOf(ident.value, init.tiers))
       ? (state.lang === 'en' ? 'Up to ' + months() + ' months (exchange students and others are placed after graduate students on the waiting list)' : '最長 ' + months() + ' 個月（交換生及其他身分，候補排在在學研究生之後）')
       : (state.lang === 'en' ? 'Up to ' + months() + ' months' : '最長 ' + months() + ' 個月');
   };
@@ -571,7 +571,7 @@ async function viewDashboard(view) {
       const t = s.todo;
       const full = s.used >= s.capacity;
       const queue = s.queue.length ? '<h3>候補排序（' + s.queue.length + '）' + (full ? ' <span class="chip warn">滿員</span>' : s.can.approve ? ' <span class="chip ok">有名額，可核可第一位</span>' : '') + '</h3>' +
-        s.queue.map((r, i) => ((i === 0 || s.queue[i - 1]['順位'] !== r['順位']) ? (i ? '</ol>' : '') + '<p class="small muted" style="margin:6px 0 0">' + esc(TIER_LABELS[r['順位']]) + '</p><ol class="queue" start="' + (i + 1) + '">' : '') +
+        s.queue.map((r, i) => ((i === 0 || s.queue[i - 1]['順位'] !== r['順位']) ? (i ? '</ol>' : '') + '<p class="small muted" style="margin:6px 0 0">' + esc(tierLabel(r['順位'])) + '</p><ol class="queue" start="' + (i + 1) + '">' : '') +
           '<li>' + regLink(r) + ' ' + who(r) + ' <span class="small muted">' + esc(r['身分']) + '</span>' + (r['排序說明'] ? ' <span class="why">※ ' + esc(r['排序說明']) + '</span>' : '') +
           (s.can.approve ? ' <span class="row" style="display:inline-flex;gap:4px">' +
             (i > 0 ? '<button type="button" class="small" data-move="' + esc(r['單號']) + '" data-to="1" aria-label="把 ' + esc(r['姓名']) + ' 移到第一位">移到第一</button>' +
@@ -703,7 +703,7 @@ async function viewReg(view, id) {
     actions += '<p><button type="button" class="danger small" id="cancelBtn">取消這張單（Admin）</button></p>';
   }
 
-  view.innerHTML = '<p><a href="#/regs">← 登記單</a></p><h1>' + esc(r['單號']) + ' ' + chip(st) + ' <span class="chip">' + esc(TIER_LABELS[regTier(r)]) + '</span></h1>' +
+  view.innerHTML = '<p><a href="#/regs">← 登記單</a></p><h1>' + esc(r['單號']) + ' ' + chip(st) + ' <span class="chip">' + esc(tierLabel(regTier(r))) + '</span></h1>' +
     (st === '待錄卡' ? '<p class="notice">卡號已讀入，等錄卡人員到卡機設定。</p>' : '') +
     (st === '待刪卡' ? '<p class="notice bad">已結束使用，等錄卡人員到卡機刪卡。</p>' : '') +
     (r['已遮蔽'] === '是' ? '<p class="notice">保留期滿，個資已遮蔽。</p>' : '') +
@@ -913,7 +913,7 @@ async function viewOverview(view, code) {
 
 const SPACE_FORM = [
   ['空間代碼', '英數字，建立後不能改'], ['名稱', ''], ['英文名稱', ''], ['開放申請', 'select'], ['人數上限', 'number'], ['座位編號', '例 1-24，或 A1-A10, B1'],
-  ['最長使用月數', '空白＝系統預設'], ['第二順位最長使用月數', '交換生及其他；空白＝系統預設'], ['到期提醒天數', '空白＝系統預設'], ['簽核欄位', '簽名表上的簽名欄，依序用頓號分隔'],
+  ['最長使用月數', '空白＝系統預設'], ['第二順位最長使用月數', '順位 2 以上（交換生及其他）；空白＝系統預設'], ['到期提醒天數', '空白＝系統預設'], ['簽核欄位', '簽名表上的簽名欄，依序用頓號分隔'],
   ['聯絡信箱', '學校信箱'], ['聯絡電話', ''], ['核可人', 'Email，第一位是主要，其餘是代理人'], ['門禁管理人', 'Email，可多位'], ['錄卡人員', 'Email，可多位'], ['物品登記人', 'Email，可多位'],
   ['使用規範', 'textarea'], ['使用規範英文', 'textarea'], ['報到說明', 'textarea：核可信裡告訴學生去哪裡讀卡'], ['報到說明英文', 'textarea'],
   ['開通說明', 'textarea：開通信裡告訴學生借椅子、Locker 的方式'], ['開通說明英文', 'textarea'], ['排序', 'number'],
@@ -960,7 +960,7 @@ async function viewSettings(view) {
   view.innerHTML = '<h1>系統設定</h1><form id="stForm" class="card"><h2>預設值</h2><div class="fields">' +
     d.settings.map((r, i) => '<div class="field"><label for="st' + i + '">' + esc(r['鍵']) + '</label><span class="hint">' + esc(r['說明']) + '</span><input id="st' + i + '" data-key="' + esc(r['鍵']) + '" value="' + esc(r['值']) + '"></div>').join('') +
     '</div><h2>指導教授</h2><p class="hint muted">一行一位：中文 | 英文；最後加「| 停用」就不出現在申請表。順序就是選單順序。</p><label for="stAdv" class="visually-hidden">指導教授</label><textarea id="stAdv" rows="10">' + esc(lines(d.advisors, '中文', '英文')) + '</textarea>' +
-    '<h2>身分順位</h2><p class="hint muted">一行一個身分：身分 | 1 或 2。1＝第一順位（在學研究生），2＝第二順位（交換生及其他，候補排在後面、期間上限較短）。身分名稱要和申請表選項一字不差。</p>' +
+    '<h2>身分順位</h2><p class="hint muted">一行一個身分：身分 | 順位數字（1～99，越小越前面，同一數字依交齊先後）。順位 1 用研究生規則；2 以上用交換生及其他的規則（期間上限較短、無人候補自動延長）。身分名稱要和申請表選項一字不差。</p>' +
     '<label for="stTier" class="visually-hidden">身分順位</label><textarea id="stTier" rows="7">' + esc(d.tiers.map((t) => t['身分'] + ' | ' + t['順位']).join('\n')) + '</textarea>' +
     '<h2>物品類別</h2><p class="hint muted">一行一類：代碼 | 名稱（代碼用英文大寫，例 LOCKER）。</p><label for="stCat" class="visually-hidden">物品類別</label><textarea id="stCat" rows="7">' + esc(lines(d.categories, '代碼', '名稱')) + '</textarea>' +
     '<div class="row end" style="margin-top:12px"><button class="primary" id="stBtn">儲存</button></div></form>';
@@ -969,7 +969,7 @@ async function viewSettings(view) {
     e.preventDefault();
     const settings = {};
     $$('[data-key]').forEach((i) => { settings[i.dataset.key] = i.value; });
-    const tiers = $('#stTier').value.split('\n').map((l) => l.split('|').map((x) => x.trim())).filter((p) => p[0]).map((p) => ({ '身分': p[0], '順位': p[1] === '1' ? '1' : '2' }));
+    const tiers = $('#stTier').value.split('\n').map((l) => l.split('|').map((x) => x.trim())).filter((p) => p[0]).map((p) => ({ '身分': p[0], '順位': p[1] || '' }));
     if (await act($('#stBtn'), 'settings.save', { settings, tiers, advisors: parse($('#stAdv').value, '中文', '英文'), categories: parse($('#stCat').value, '代碼', '名稱') }, '已儲存')) {
       state.init = null;
     }

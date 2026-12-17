@@ -111,8 +111,10 @@ function settingsSave_(payload, actor) {
     return { '中文': String(a['中文'] || '').trim(), '英文': String(a['英文'] || '').trim(), '狀態': a['狀態'] === '停用' ? '停用' : '啟用' };
   }).filter(function (a) { return a['中文']; }), actor);
   if (payload.tiers) {
-    const rows = payload.tiers.map(function (t) { return { '身分': String(t['身分'] || '').trim(), '順位': String(t['順位']) === '1' ? '1' : '2' }; })
+    const rows = payload.tiers.map(function (t) { return { '身分': String(t['身分'] || '').trim(), '順位': normalizeTier(t['順位']) }; })
       .filter(function (t) { return t['身分']; });
+    const bad = rows.filter(function (t) { return !t['順位']; });
+    if (bad.length) throw new AppError('BAD_REQUEST', '順位要是 1～' + MAX_TIER + ' 的整數：' + bad.map(function (t) { return t['身分']; }).join('、'));
     const before = readRows_(tierSheet_()).map(publicRow_);
     deleteRowsWhere_(tierSheet_(), function () { return true; });
     appendRows_(tierSheet_(), rows);

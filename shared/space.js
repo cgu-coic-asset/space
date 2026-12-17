@@ -40,9 +40,9 @@ function spaceInt(space, field, settings, settingKey) {
   return n > 0 ? n : settingInt(settings, settingKey);
 }
 
-/** 最長使用期間（月）；第二順位（交換生等）另有較短的上限。 */
+/** 最長使用期間（月）；順位 2 以上（交換生等）另有較短的上限。 */
 function maxMonths(space, settings, tier) {
-  if (String(tier) === '2') return spaceInt(space, '第二順位最長使用月數', settings, '預設第二順位最長使用月數');
+  if (tier && String(tier) !== '1') return spaceInt(space, '第二順位最長使用月數', settings, '預設第二順位最長使用月數');
   return spaceInt(space, '最長使用月數', settings, '預設最長使用月數');
 }
 

@@ -34,7 +34,7 @@ function runDaily_(today) {
   const items = readRows_(itemSheet_());
   plan.reminds.forEach(function (reg) {
     const space = spaces[reg['空間']] || {};
-    const auto = settingYes(settings_(), regTier(reg) === '2' ? '第二順位無人候補自動延長' : '第一順位無人候補自動延長');
+    const auto = settingYes(settings_(), isOtherTier(regTier(reg)) ? '第二順位無人候補自動延長' : '第一順位無人候補自動延長');
     if (sendMail_(reg['Email'], mailRemind(reg, space, itemsText(itemsOfReg(items, reg['單號'], true)), auto))) {
       updateRow_(regSheet_(), findReg_(reg['單號']), { '到期提醒': reg['核准結束日'] }, actor);
       report.reminded++;
